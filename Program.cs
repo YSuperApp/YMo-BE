@@ -13,6 +13,10 @@ using YMo_BE.Services;
 
 LocalEnvironment.Load(Directory.GetCurrentDirectory());
 var builder = WebApplication.CreateBuilder(args);
+var clientOrigins = new AllowedClientOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>());
+builder.Services.AddSingleton(clientOrigins);
+builder.Services.AddCors(o => o.AddPolicy(AllowedClientOrigins.PolicyName, policy =>
+    policy.SetIsOriginAllowed(clientOrigins.IsAllowed).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o => {
@@ -22,6 +26,7 @@ builder.Services.AddSwaggerGen(o => {
 var connection = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("Cần cấu hình ConnectionStrings:DefaultConnection cho PostgreSQL YMo.");
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection));
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("postgres");
 builder.Services.Configure<DriverJwtOptions>(builder.Configuration.GetSection("DriverJwt"));
 builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSessions")
     .Validate(o => o.HeartbeatTimeoutSeconds is >= 10 and <= 86400 && o.SweepIntervalSeconds is >= 1 and <= 300 &&
@@ -53,10 +58,14 @@ app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();
 app.UseHttpsRedirection();
+app.UseRouting();
+app.UseMiddleware<ClientOriginMiddleware>();
+app.UseCors(AllowedClientOrigins.PolicyName);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+app.MapHealthChecks("/health").AllowAnonymous();
 app.MapHub<DriverSessionHub>("/hubs/driver-sessions", o => { o.CloseOnAuthenticationExpiration = true; });
 app.Run();
 

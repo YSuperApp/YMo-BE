@@ -1,0 +1,68 @@
+name: ymo-driver
+
+x-backend-environment: &backend-environment
+  ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+  ASPNETCORE_HTTP_PORTS: "8080"
+  Cors__AllowedOrigins__1: ${Cors__AllowedOrigins__1:-}
+  Cors__AllowedOrigins__2: ${Cors__AllowedOrigins__2:-}
+  Cors__AllowedOrigins__3: ${Cors__AllowedOrigins__3:-}
+  Cors__AllowedOrigins__4: ${Cors__AllowedOrigins__4:-}
+  ConnectionStrings__DefaultConnection: 'Host=db;Port=5432;Database=${POSTGRES_DB:-ymo_driver};Username=${POSTGRES_USER:-ymo_driver};Password="${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"'
+  DriverJwt__Issuer: ${DriverJwt__Issuer:-ymo-backend}
+  DriverJwt__Audience: ${DriverJwt__Audience:-ymo-driver}
+  DriverJwt__SigningKey: ${DriverJwt__SigningKey:?Set DriverJwt__SigningKey in .env}
+  DriverJwt__LifetimeMinutes: ${DriverJwt__LifetimeMinutes:-60}
+  AdminJwt__Issuer: ${AdminJwt__Issuer:-ymo-backend}
+  AdminJwt__Audience: ${AdminJwt__Audience:-ymo-driver-admin}
+  AdminJwt__SigningKey: ${AdminJwt__SigningKey:-}
+  DriverSessions__HeartbeatTimeoutSeconds: ${DriverSessions__HeartbeatTimeoutSeconds:-90}
+  DriverSessions__SweepIntervalSeconds: ${DriverSessions__SweepIntervalSeconds:-15}
+  DriverSessions__VerificationLifetimeSeconds: ${DriverSessions__VerificationLifetimeSeconds:-180}
+  DriverSessions__RequireCarInspection: ${DriverSessions__RequireCarInspection:-true}
+  DriverSessions__ContractVersion: ${DriverSessions__ContractVersion:-1.0}
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ymo_driver}
+      POSTGRES_USER: ${POSTGRES_USER:-ymo_driver}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: .
+      target: migrations
+    environment: *backend-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      target: api
+    environment: *backend-environment
+    ports:
+      - "${API_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
