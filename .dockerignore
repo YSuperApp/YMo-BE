@@ -4,6 +4,8 @@
 .vs
 .local
 storage
+FaceVerification
+**/__pycache__
 **/bin
 **/obj
 **/node_modules

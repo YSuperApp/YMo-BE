@@ -11,6 +11,12 @@ public interface IDriverFaceVerifier
     Task<FaceVerificationDecision> VerifyAsync(Guid driverId, Guid requestId, string providerToken, CancellationToken ct);
 }
 
+public interface IDriverVideoFaceVerifier : IDriverFaceVerifier
+{
+    Task EnsureAvailableAsync(CancellationToken ct);
+    Task<FaceVerificationDecision> VerifyVideoAsync(Guid driverId, Guid requestId, string referenceKey, string motion, Stream video, CancellationToken ct);
+}
+
 public sealed record DriverTripSnapshot(bool HasInProgressTrip, int CompletedTripCount);
 
 public interface IDriverTripGateway

@@ -60,7 +60,16 @@ builder.Services.AddScoped<DriverEligibilityPolicy>();
 builder.Services.AddScoped<IDriverSessionService, DriverSessionService>();
 builder.Services.AddScoped<DriverAuthService>();
 builder.Services.AddScoped<DriverProfileService>();
-builder.Services.AddScoped<IDriverFaceVerifier, UnavailableDriverFaceVerifier>();
+var faceProvider = builder.Configuration["DriverFace:Provider"] ?? "Unavailable";
+if (!faceProvider.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) && !faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("DriverFace:Provider phải là Unavailable hoặc SelfHosted.");
+builder.Services.AddOptions<DriverFaceOptions>().BindConfiguration("DriverFace")
+    .Validate(o => !faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase) || o.IsConfigured(), "Cấu hình DriverFace nội bộ chưa đầy đủ.").ValidateOnStart();
+builder.Services.AddHttpClient<SelfHostedDriverFaceVerifier>(http => http.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }).RemoveAllLoggers();
+builder.Services.AddScoped<UnavailableDriverFaceVerifier>();
+builder.Services.AddScoped<IDriverFaceVerifier>(sp => faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase)
+    ? sp.GetRequiredService<SelfHostedDriverFaceVerifier>() : sp.GetRequiredService<UnavailableDriverFaceVerifier>());
 builder.Services.AddScoped<IDriverTripGateway, UnavailableDriverTripGateway>();
 builder.Services.AddSignalR(o => { o.EnableDetailedErrors = false; o.MaximumReceiveMessageSize = 16 * 1024; });
 builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();

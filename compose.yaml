@@ -8,6 +8,9 @@ x-backend-environment: &backend-environment
   Cloudinary__CloudName: ${Cloudinary__CloudName:-}
   Cloudinary__ApiKey: ${Cloudinary__ApiKey:-}
   Cloudinary__ApiSecret: ${Cloudinary__ApiSecret:-}
+  DriverFace__Provider: ${DriverFace__Provider:-Unavailable}
+  DriverFace__ServiceUrl: http://face-verifier:8000/
+  DriverFace__ServiceToken: ${DriverFace__ServiceToken:-}
   Cors__AllowedOrigins__1: ${Cors__AllowedOrigins__1:-}
   Cors__AllowedOrigins__2: ${Cors__AllowedOrigins__2:-}
   Cors__AllowedOrigins__3: ${Cors__AllowedOrigins__3:-}
@@ -27,6 +30,24 @@ x-backend-environment: &backend-environment
   DriverSessions__ContractVersion: ${DriverSessions__ContractVersion:-1.0}
 
 services:
+  face-verifier:
+    build:
+      context: ./FaceVerification
+    environment:
+      FACE_SERVICE_TOKEN: ${DriverFace__ServiceToken:?Set DriverFace__ServiceToken in .env}
+      FACE_MATCH_THRESHOLD: "0.50"
+      FACE_PAD_THRESHOLD: "0.90"
+    expose:
+      - "8000"
+    networks:
+      - face-internal
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m,mode=1777
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 128
+    restart: unless-stopped
   db:
     image: postgres:18-alpine
     environment:
@@ -64,7 +85,12 @@ services:
       - "${API_PORT:-8080}:8080"
     volumes:
       - private-files:/app/storage/private
+    networks:
+      - default
+      - face-internal
     depends_on:
+      face-verifier:
+        condition: service_healthy
       db:
         condition: service_healthy
       migrate:
@@ -74,3 +100,8 @@ services:
 volumes:
   postgres-data:
   private-files:
+
+networks:
+  default:
+  face-internal:
+    internal: true

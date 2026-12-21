@@ -4,6 +4,8 @@ obj/
 **/obj/
 .local/
 storage/
+FaceVerification/models/
+**/__pycache__/
 
 # Environment files and secrets
 .env

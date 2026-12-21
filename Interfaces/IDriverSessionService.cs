@@ -6,6 +6,7 @@ public interface IDriverSessionService
 {
     Task<EligibilityResponse> EligibilityAsync(Guid driverId, EligibilityRequest request, CancellationToken ct);
     Task<FaceVerificationResponse> VerifyFaceAsync(Guid driverId, FaceVerificationRequest request, CancellationToken ct);
+    Task<FaceVerificationResponse> VerifyFaceVideoAsync(Guid driverId, Guid requestId, Stream video, CancellationToken ct);
     Task<DriverSessionResponse> StartAsync(Guid driverId, StartDriverSessionRequest request, CancellationToken ct);
     Task<DriverSessionResponse> StopAsync(Guid driverId, StopDriverSessionRequest request, CancellationToken ct);
     Task<DriverSessionResponse?> CurrentAsync(Guid driverId, CancellationToken ct);

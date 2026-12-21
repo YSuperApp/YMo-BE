@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using YMo_BE.DTOs;
 using YMo_BE.Entities;
@@ -20,12 +21,13 @@ public sealed class DriverVerificationStore(IOptions<DriverSessionOptions> optio
     }
     private readonly ConcurrentDictionary<Guid, Entry> entries = new();
 
-    public StartChallenge Begin(Guid driverId, Guid vehicleId, DateTimeOffset now)
+    public StartChallenge Begin(Guid driverId, Guid vehicleId, DateTimeOffset now, string? referenceKey = null)
     {
         var entry = entries.GetOrAdd(driverId, _ => new());
         lock (entry.Gate)
         {
-            entry.Challenge = new(driverId, vehicleId, Guid.NewGuid(), now, now.AddSeconds(options.Value.VerificationLifetimeSeconds));
+            entry.Challenge = new(driverId, vehicleId, Guid.NewGuid(), now, now.AddSeconds(options.Value.VerificationLifetimeSeconds),
+                referenceKey, RandomNumberGenerator.GetInt32(2) == 0 ? "closer" : "farther");
             entry.Result = null; entry.Token = Guid.Empty; entry.Consumed = false;
             return entry.Challenge;
         }

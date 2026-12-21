@@ -9,7 +9,9 @@ public sealed record FaceVerificationRequest(Guid RequestId, [Required, MaxLengt
 public sealed record StartDriverSessionRequest(Guid RequestId, Guid VerificationToken);
 public sealed record StopDriverSessionRequest(Guid SessionId);
 public sealed record VehicleSummary(Guid Id, VehicleType VehicleType, string? Brand, string? Color, string? LicensePlate, int? SeatCount);
-public sealed record EligibilityResponse(bool Eligible, IReadOnlyList<BusinessIssue> Issues, Guid? RequestId, DateTimeOffset? ExpiresAt, VehicleSummary? Vehicle);
+public sealed record FaceCaptureChallenge(string Motion, int DurationSeconds = 6);
+public sealed record EligibilityResponse(bool Eligible, IReadOnlyList<BusinessIssue> Issues, Guid? RequestId, DateTimeOffset? ExpiresAt, VehicleSummary? Vehicle,
+    FaceCaptureChallenge? FaceCapture = null);
 public sealed record FaceVerificationResponse(Guid RequestId, Guid VerificationToken, DateTimeOffset ExpiresAt);
 public sealed record DriverSessionResponse(Guid SessionId, DateTimeOffset StartedAt, DateTimeOffset? EndedAt,
     bool IsOnline, SessionStatus Status, long TotalOnlineSeconds, int CompletedTripCount,

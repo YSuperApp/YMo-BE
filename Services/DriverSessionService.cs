@@ -18,8 +18,12 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         var issues = policy.Evaluate(driver, clock.GetUtcNow()).ToList();
         if (request.VehicleId == Guid.Empty || driver.Vehicle?.Id != request.VehicleId)
             issues.Add(new("VEHICLE_NOT_OWNED", "Phương tiện không thuộc tài xế.") );
-        var challenge = issues.Count == 0 ? verification.Begin(driverId, request.VehicleId, clock.GetUtcNow()) : null;
-        return new(issues.Count == 0, issues, challenge?.RequestId, challenge?.ExpiresAt, driver.Vehicle is null ? null : Vehicle(driver.Vehicle));
+        if (faces is IDriverVideoFaceVerifier && !PrivateDocumentReferences.IsOwned(driverId, driver.Profile.AvatarUrl))
+            issues.Add(new("FACE_REFERENCE_REQUIRED", "Cần ảnh chân dung riêng tư đã được duyệt trước khi xác minh."));
+        if (issues.Count == 0 && faces is IDriverVideoFaceVerifier local) await local.EnsureAvailableAsync(ct);
+        var challenge = issues.Count == 0 ? verification.Begin(driverId, request.VehicleId, clock.GetUtcNow(), driver.Profile.AvatarUrl) : null;
+        return new(issues.Count == 0, issues, challenge?.RequestId, challenge?.ExpiresAt, driver.Vehicle is null ? null : Vehicle(driver.Vehicle),
+            challenge is not null && faces is IDriverVideoFaceVerifier ? new(challenge.Motion) : null);
     }
 
     public async Task<FaceVerificationResponse> VerifyFaceAsync(Guid driverId, FaceVerificationRequest request, CancellationToken ct)
@@ -28,8 +32,20 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         var driver = await ReadAsync(driverId, ct);
         RequireEligible(driver);
         if (driver.Vehicle?.Id != challenge.VehicleId) throw new BusinessException("VEHICLE_CHANGED", "Phương tiện đã thay đổi.", 409);
+        EnsureFaceReference(driver, challenge);
         var result = await faces.VerifyAsync(driverId, request.RequestId, request.ProviderToken, ct);
         return verification.Verify(driverId, request.RequestId, result, clock.GetUtcNow());
+    }
+
+    public async Task<FaceVerificationResponse> VerifyFaceVideoAsync(Guid driverId, Guid requestId, Stream video, CancellationToken ct)
+    {
+        var challenge = verification.Get(driverId, requestId, clock.GetUtcNow());
+        var driver = await ReadAsync(driverId, ct); RequireEligible(driver); EnsureFaceReference(driver, challenge);
+        if (driver.Vehicle?.Id != challenge.VehicleId) throw new BusinessException("VEHICLE_CHANGED", "Phương tiện đã thay đổi.", 409);
+        if (faces is not IDriverVideoFaceVerifier local) throw new BusinessException("FACE_PROVIDER_UNAVAILABLE", "Dịch vụ xác minh tạm thời chưa sẵn sàng.", 503);
+        if (!PrivateDocumentReferences.IsOwned(driverId, challenge.ReferenceKey)) throw new BusinessException("FACE_REFERENCE_REQUIRED", "Cần ảnh chân dung riêng tư đã được duyệt.");
+        var result = await local.VerifyVideoAsync(driverId, requestId, challenge.ReferenceKey!, challenge.Motion, video, ct);
+        return verification.Verify(driverId, requestId, result, clock.GetUtcNow());
     }
 
     public async Task<DriverSessionResponse> StartAsync(Guid driverId, StartDriverSessionRequest request, CancellationToken ct)
@@ -39,6 +55,7 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
             var now = clock.GetUtcNow();
             var grant = verification.Consume(driverId, request.RequestId, request.VerificationToken, now);
             if (grant.Challenge.VehicleId != driver.Vehicle!.Id) throw new BusinessException("VEHICLE_CHANGED", "Phương tiện đã thay đổi.", 409);
+            EnsureFaceReference(driver, grant.Challenge);
             var created = new DriverSession { DriverId = driverId, StartedAt = now,
                 VerificationResult = grant.Result, Driver = driver.Profile };
             driver.Profile.IsOnline = true;
@@ -188,6 +205,11 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     {
         var issues = policy.Evaluate(driver, clock.GetUtcNow());
         if (issues.Count != 0) throw new BusinessException(issues[0].Code, issues[0].Message, 409);
+    }
+    private static void EnsureFaceReference(DriverAggregate driver, StartChallenge challenge)
+    {
+        if (challenge.ReferenceKey is not null && challenge.ReferenceKey != driver.Profile.AvatarUrl)
+            throw new BusinessException("FACE_REFERENCE_CHANGED", "Ảnh chân dung đã thay đổi. Vui lòng bắt đầu xác minh lại.", 409);
     }
     private async Task<DriverSessionResponse> PublishAsync(DriverSession session, CancellationToken ct, string? pendingReason = null)
     {
