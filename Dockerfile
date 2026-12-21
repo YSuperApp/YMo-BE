@@ -13,7 +13,16 @@ RUN mkdir -p /out/migrations \
     && /tools/dotnet-ef migrations bundle --project YMo-BE.csproj \
     --configuration Release --no-build --output /out/migrations/efbundle
 
-FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime-base
+FROM python:3.13-slim-bookworm AS face-build
+WORKDIR /face-service
+COPY FaceVerification/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY FaceVerification/models-manifest.json FaceVerification/download_models.py ./
+COPY FaceVerification/licenses ./licenses
+RUN python download_models.py
+COPY FaceVerification/app.py FaceVerification/verifier.py ./
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim AS runtime-base
 # The runtime image does not include an HTTP probe by default.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends curl \
@@ -28,9 +37,22 @@ COPY --from=build /out/api/appsettings.json ./appsettings.json
 ENTRYPOINT ["./efbundle"]
 
 FROM runtime-base AS api
+USER root
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends libglib2.0-0 libgomp1 tini \
+       libbz2-1.0 libexpat1 libffi8 liblzma5 libsqlite3-0 libuuid1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=face-build /usr/local/ /usr/local/
+RUN ldconfig
+COPY --from=face-build /face-service/ /app/face-service/
+COPY FaceVerification/container_start.py FaceVerification/container_health.py /app/
 COPY --from=build /out/api/ ./
-ENV ASPNETCORE_HTTP_PORTS=8080
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    DriverFace__Provider=SelfHosted \
+    DriverFace__ServiceUrl=http://127.0.0.1:8091/ \
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENCV_IO_MAX_IMAGE_PIXELS=16000000
+USER $APP_UID
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
-    CMD curl --fail --silent --show-error http://127.0.0.1:8080/health || exit 1
-ENTRYPOINT ["dotnet", "YMo-BE.dll"]
+    CMD ["python", "/app/container_health.py"]
+ENTRYPOINT ["/usr/bin/tini", "--", "python", "/app/container_start.py"]

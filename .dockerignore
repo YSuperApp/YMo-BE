@@ -4,7 +4,9 @@
 .vs
 .local
 storage
-FaceVerification
+FaceVerification/models
+FaceVerification/tests
+FaceVerification/README.md
 **/__pycache__
 **/bin
 **/obj
