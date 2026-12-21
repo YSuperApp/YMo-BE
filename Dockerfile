@@ -19,6 +19,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+RUN mkdir -p /app/storage/private && chown "$APP_UID:$APP_UID" /app/storage/private
 USER $APP_UID
 
 FROM runtime-base AS migrations

@@ -39,8 +39,8 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
             var now = clock.GetUtcNow();
             var grant = verification.Consume(driverId, request.RequestId, request.VerificationToken, now);
             if (grant.Challenge.VehicleId != driver.Vehicle!.Id) throw new BusinessException("VEHICLE_CHANGED", "Phương tiện đã thay đổi.", 409);
-            var created = new DriverSession { DriverId = driverId, VehicleId = driver.Vehicle.Id, StartedAt = now,
-                VerificationResult = grant.Result, Driver = driver.Profile, Vehicle = driver.Vehicle };
+            var created = new DriverSession { DriverId = driverId, StartedAt = now,
+                VerificationResult = grant.Result, Driver = driver.Profile };
             driver.Profile.IsOnline = true;
             repository.AddSession(created);
             return Task.FromResult(created);
@@ -200,7 +200,8 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     private static DriverSessionResponse Map(DriverSession s) => new(s.Id, s.StartedAt, s.EndedAt,
         s.EndedAt is null && s.Status == SessionStatus.Active && s.Driver.IsOnline, s.Status,
         s.TotalOnlineSeconds, s.CompletedTripCount, s.EndedAt is not null,
-        s.Status == SessionStatus.Closing ? "WAITING_FOR_AUTHORITATIVE_TRIP_SUMMARY" : null, Vehicle(s.Vehicle));
+        s.Status == SessionStatus.Closing ? "WAITING_FOR_AUTHORITATIVE_TRIP_SUMMARY" : null,
+        s.Driver.Vehicle is { } vehicle ? Vehicle(vehicle) : null);
     public static VehicleSummary Vehicle(DriverVehicle v) => new(v.Id, v.VehicleType, v.Brand, v.Color, v.LicensePlate, v.SeatCount);
     private static BusinessException NotFound() => new("SESSION_NOT_FOUND", "Không tìm thấy phiên của tài xế.", 404);
     private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;

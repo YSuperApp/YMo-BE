@@ -34,20 +34,18 @@ public sealed class DriverEligibilityPolicy(IOptions<DriverSessionOptions> optio
         {
             if (requireApproval) Need(vehicle.Status == VehicleStatus.Approved, "VEHICLE_NOT_APPROVED", "Phương tiện chưa được phê duyệt hoặc đã bị đình chỉ.");
             Need(Enum.IsDefined(vehicle.VehicleType) && !string.IsNullOrWhiteSpace(vehicle.Brand) && !string.IsNullOrWhiteSpace(vehicle.Color) &&
-                !string.IsNullOrWhiteSpace(vehicle.LicensePlate) && vehicle.SeatCount is > 0 and <= 64 && vehicle.Images.Count > 0 &&
-                vehicle.Images.All(i => Enum.IsDefined(i.Type) && PrivateDocumentReferences.IsOwned(profile.Id, i.Reference)), "VEHICLE_INCOMPLETE", "Thông tin hoặc ảnh phương tiện chưa đầy đủ.");
+                !string.IsNullOrWhiteSpace(vehicle.LicensePlate) && vehicle.SeatCount is > 0 and <= 64,
+                "VEHICLE_INCOMPLETE", "Thông tin phương tiện chưa đầy đủ.");
         }
-        var personal = d.PersonalDocuments;
-        var documents = d.VehicleDocuments;
-        Need(personal is null || personal.DriverId == profile.Id && personal.VehicleId is null, "PERSONAL_DOCUMENT_OWNERSHIP", "Giấy tờ cá nhân không đúng chủ sở hữu.");
-        Need(documents is null || documents.DriverId == profile.Id && documents.VehicleId == vehicle?.Id, "VEHICLE_DOCUMENT_OWNERSHIP", "Giấy tờ phương tiện không đúng chủ sở hữu.");
-        var identity = personal?.IdentityCard;
-        var license = personal?.DrivingLicense;
+        var documents = d.Documents;
+        Need(documents is null || documents.DriverId == profile.Id, "DOCUMENT_OWNERSHIP", "Giấy tờ không đúng chủ sở hữu.");
+        var identity = documents?.IdentityCard;
+        var license = documents?.DrivingLicense;
         var registration = documents?.VehicleRegistration;
         Need(DriverDocumentValidation.Identity(identity, profile.Id, today), "IDENTITY_INVALID", "Căn cước thiếu dữ liệu, ảnh riêng tư hoặc đã hết hạn.");
         Need(DriverDocumentValidation.License(license, profile.Id, today), "LICENSE_INVALID", "Giấy phép lái xe thiếu dữ liệu hoặc đã hết hạn.");
         Need(DriverDocumentValidation.Registration(registration, profile.Id, today), "REGISTRATION_INVALID", "Đăng ký xe chưa đầy đủ hoặc không hợp lệ.");
-        Need(DriverDocumentValidation.Contract(personal?.Contract, profile.Id, options.Value.ContractVersion, now), "CONTRACT_REQUIRED", "Cần chấp nhận và ký phiên bản hợp đồng hiện tại.");
+        Need(DriverDocumentValidation.Contract(documents?.Contract, profile.Id, options.Value.ContractVersion, now), "CONTRACT_REQUIRED", "Cần chấp nhận và ký phiên bản hợp đồng hiện tại.");
         if (identity is not null)
             Need(string.Equals(identity.FullName?.Trim(), profile.FullName?.Trim(), StringComparison.OrdinalIgnoreCase) && identity.DateOfBirth == profile.DateOfBirth,
                 "IDENTITY_MISMATCH", "Thông tin hồ sơ không khớp căn cước.");

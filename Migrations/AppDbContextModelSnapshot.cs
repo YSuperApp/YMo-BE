@@ -82,9 +82,6 @@ namespace YMo_BE.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.Property<Guid?>("VehicleId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("VehicleInspection")
                         .HasColumnType("jsonb");
 
@@ -94,21 +91,10 @@ namespace YMo_BE.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DriverId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_DriverDocuments_Personal")
-                        .HasFilter("\"VehicleId\" IS NULL");
-
-                    b.HasIndex("VehicleId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_DriverDocuments_Vehicle")
-                        .HasFilter("\"VehicleId\" IS NOT NULL");
-
-                    b.HasIndex("VehicleId", "DriverId");
+                        .IsUnique();
 
                     b.ToTable("DriverDocuments", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DriverDocuments_Scope", "(\"VehicleId\" IS NULL AND \"VehicleRegistration\" IS NULL AND \"VehicleInspection\" IS NULL) OR (\"VehicleId\" IS NOT NULL AND \"IdentityCard\" IS NULL AND \"DrivingLicense\" IS NULL AND \"Contract\" IS NULL)");
-
                             t.HasCheckConstraint("CK_DriverDocuments_Times", "\"UpdatedAt\" >= \"CreatedAt\"");
                         });
                 });
@@ -207,9 +193,6 @@ namespace YMo_BE.Migrations
                         .HasColumnType("bigint")
                         .HasDefaultValue(0L);
 
-                    b.Property<Guid>("VehicleId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("VerificationResult")
                         .IsRequired()
                         .HasColumnType("jsonb");
@@ -222,8 +205,6 @@ namespace YMo_BE.Migrations
                         .HasFilter("\"EndedAt\" IS NULL");
 
                     b.HasIndex("DriverId", "StartedAt");
-
-                    b.HasIndex("VehicleId", "DriverId");
 
                     b.ToTable("DriverSessions", null, t =>
                         {
@@ -259,10 +240,6 @@ namespace YMo_BE.Migrations
                     b.Property<Guid>("DriverId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Images")
-                        .IsRequired()
-                        .HasColumnType("jsonb");
-
                     b.Property<string>("LicensePlate")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
@@ -284,6 +261,8 @@ namespace YMo_BE.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "DriverId");
 
                     b.HasIndex("DriverId")
                         .IsUnique();
@@ -308,15 +287,7 @@ namespace YMo_BE.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("YMo_BE.Entities.DriverVehicle", "Vehicle")
-                        .WithMany()
-                        .HasForeignKey("VehicleId", "DriverId")
-                        .HasPrincipalKey("Id", "DriverId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.Navigation("Driver");
-
-                    b.Navigation("Vehicle");
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverProfile", b =>
@@ -338,23 +309,14 @@ namespace YMo_BE.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("YMo_BE.Entities.DriverVehicle", "Vehicle")
-                        .WithMany()
-                        .HasForeignKey("VehicleId", "DriverId")
-                        .HasPrincipalKey("Id", "DriverId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.Navigation("Driver");
-
-                    b.Navigation("Vehicle");
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverVehicle", b =>
                 {
                     b.HasOne("YMo_BE.Entities.DriverProfile", "Driver")
-                        .WithMany()
-                        .HasForeignKey("DriverId")
+                        .WithOne("Vehicle")
+                        .HasForeignKey("YMo_BE.Entities.DriverVehicle", "DriverId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
@@ -365,6 +327,11 @@ namespace YMo_BE.Migrations
                 {
                     b.Navigation("Profile")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverProfile", b =>
+                {
+                    b.Navigation("Vehicle");
                 });
 #pragma warning restore 612, 618
         }

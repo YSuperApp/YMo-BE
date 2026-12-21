@@ -11,12 +11,6 @@ public sealed class LoginDevice
     public string? IPAddress { get; set; }
 }
 
-public sealed class VehicleImage
-{
-    public VehicleImageType Type { get; set; }
-    public string Reference { get; set; } = "";
-}
-
 public interface IReviewedDocument
 {
     DocumentStatus Status { get; set; }

@@ -7,4 +7,3 @@ public enum VehicleStatus { Draft = 0, Pending = 1, Approved = 2, RequiresUpdate
 public enum DocumentStatus { Pending = 0, Approved = 1, Rejected = 2, RequiresUpdate = 3 }
 public enum SessionStatus { Active = 1, Completed = 2, Terminated = 3, Closing = 4 }
 public enum DriverDocumentKind { IdentityCard = 1, VehicleRegistration = 2, DrivingLicense = 3, VehicleInspection = 4 }
-public enum VehicleImageType { Front = 1, Rear = 2, Left = 3, Right = 4, Interior = 5 }

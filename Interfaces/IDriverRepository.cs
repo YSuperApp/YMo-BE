@@ -4,7 +4,7 @@ using YMo_BE.Entities;
 namespace YMo_BE.Interfaces;
 
 public sealed record DriverAggregate(DriverProfile Profile, DriverVehicle? Vehicle,
-    DriverDocument? PersonalDocuments, DriverDocument? VehicleDocuments, DriverSession? OpenSession);
+    DriverDocument? Documents, DriverSession? OpenSession);
 public sealed record SessionKey(Guid DriverId, Guid SessionId);
 
 public interface IDriverRepository

@@ -20,13 +20,6 @@ public sealed class DriverVehicleInput
     [MaxLength(50)] public string? Color { get; set; }
     [MaxLength(20)] public string? LicensePlate { get; set; }
     [Range(1, 64)] public int? SeatCount { get; set; }
-    [MaxLength(12)] public List<VehicleImageInput> Images { get; set; } = [];
-}
-
-public sealed class VehicleImageInput
-{
-    [EnumDataType(typeof(VehicleImageType))] public VehicleImageType Type { get; set; }
-    [Required, MaxLength(512)] public string Reference { get; set; } = "";
 }
 
 public sealed record DriverProfileResponse(Guid Id, string? FullName, string? AvatarUrl, DateOnly? DateOfBirth,

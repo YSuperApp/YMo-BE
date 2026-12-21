@@ -11,7 +11,6 @@ public class DriverVehicle
     public string? Color { get; set; }
     public string? LicensePlate { get; set; }
     public int? SeatCount { get; set; }
-    public List<VehicleImage> Images { get; set; } = [];
     public VehicleStatus Status { get; set; } = VehicleStatus.Draft;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

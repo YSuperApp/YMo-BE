@@ -38,11 +38,12 @@ public sealed class DriverRepository(AppDbContext db) : IDriverRepository
         var vehicle = await vehicles.SingleOrDefaultAsync(x => x.DriverId == profile.Id, ct);
         var docs = await documents.Where(x => x.DriverId == profile.Id).ToListAsync(ct);
         var open = await sessions.SingleOrDefaultAsync(x => x.DriverId == profile.Id && x.EndedAt == null, ct);
-        if (open is not null) { open.Driver = profile; open.Vehicle = vehicle!; }
-        return new(profile, vehicle, docs.SingleOrDefault(x => x.VehicleId == null), docs.SingleOrDefault(x => x.VehicleId != null), open);
+        profile.Vehicle = vehicle;
+        if (open is not null) open.Driver = profile;
+        return new(profile, vehicle, docs.SingleOrDefault(), open);
     }
 
-    private IQueryable<DriverSession> Sessions => db.DriverSessions.AsNoTracking().Include(x => x.Driver).Include(x => x.Vehicle);
+    private IQueryable<DriverSession> Sessions => db.DriverSessions.AsNoTracking().Include(x => x.Driver).ThenInclude(x => x.Vehicle);
     public Task<DriverSession?> FindSessionAsync(Guid driverId, Guid sessionId, CancellationToken ct) =>
         Sessions.SingleOrDefaultAsync(x => x.DriverId == driverId && x.Id == sessionId, ct);
     public Task<DriverSession?> CurrentSessionAsync(Guid driverId, CancellationToken ct) =>

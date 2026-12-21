@@ -8,7 +8,7 @@ using YMo_BE.Interfaces;
 namespace YMo_BE.Services;
 
 public sealed record DriverVehicleResponse(Guid Id, VehicleType VehicleType, string? Brand, string? Color,
-    string? LicensePlate, int? SeatCount, VehicleStatus Status, IReadOnlyList<VehicleImage> Images);
+    string? LicensePlate, int? SeatCount, VehicleStatus Status);
 public sealed record DriverOnboardingResponse(DriverProfileResponse Profile, DriverVehicleResponse? Vehicle, DriverDocumentsResponse Documents);
 
 public sealed class DriverProfileService(IDriverRepository repository, DriverEligibilityPolicy policy,
@@ -33,11 +33,9 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
         repository.WithDriverLockAsync(driverId, d => {
             Editable(d);
             if (!Enum.IsDefined(input.VehicleType)) throw new BusinessException("VEHICLE_TYPE_INVALID", "Loại phương tiện không hợp lệ.", 400);
-            foreach (var image in input.Images) PrivateDocumentReferences.ValidateOptional(driverId, image.Reference);
             var vehicle = d.Vehicle ?? new DriverVehicle { DriverId = driverId, CreatedAt = clock.GetUtcNow() };
             vehicle.VehicleType = input.VehicleType; vehicle.Brand = input.Brand?.Trim(); vehicle.Color = input.Color?.Trim();
             vehicle.LicensePlate = input.LicensePlate?.Trim(); vehicle.SeatCount = input.SeatCount;
-            vehicle.Images = input.Images.Select(x => new VehicleImage { Type = x.Type, Reference = x.Reference }).ToList();
             vehicle.Status = VehicleStatus.Draft; vehicle.UpdatedAt = clock.GetUtcNow();
             if (d.Vehicle is null) repository.AddVehicle(vehicle);
             return Task.FromResult(Vehicle(vehicle));
@@ -46,7 +44,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
     public Task<DriverDocumentsResponse> PersonalDocumentsAsync(Guid driverId, PersonalDocumentsInput input, CancellationToken ct) =>
         repository.WithDriverLockAsync(driverId, d => {
             Editable(d);
-            var doc = d.PersonalDocuments ?? new DriverDocument { DriverId = driverId, CreatedAt = clock.GetUtcNow() };
+            var doc = d.Documents ?? new DriverDocument { DriverId = driverId, CreatedAt = clock.GetUtcNow() };
             if (input.IdentityCard is { } identity)
             {
                 Validate(driverId, identity.FrontImageUrl, identity.BackImageUrl);
@@ -68,15 +66,15 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
                     IsAccepted = contract.IsAccepted, SignedAt = contract.IsAccepted ? clock.GetUtcNow() : null };
             }
             doc.UpdatedAt = clock.GetUtcNow();
-            if (d.PersonalDocuments is null) repository.AddDocuments(doc);
-            return Task.FromResult(Documents(doc, d.VehicleDocuments));
+            if (d.Documents is null) repository.AddDocuments(doc);
+            return Task.FromResult(Documents(doc));
         }, ct);
 
     public Task<DriverDocumentsResponse> VehicleDocumentsAsync(Guid driverId, VehicleDocumentsInput input, CancellationToken ct) =>
         repository.WithDriverLockAsync(driverId, d => {
             Editable(d);
-            var vehicle = d.Vehicle ?? throw new BusinessException("VEHICLE_REQUIRED", "Cần đăng ký phương tiện trước.", 409);
-            var doc = d.VehicleDocuments ?? new DriverDocument { DriverId = driverId, VehicleId = vehicle.Id, CreatedAt = clock.GetUtcNow() };
+            if (d.Vehicle is null) throw new BusinessException("VEHICLE_REQUIRED", "Cần đăng ký phương tiện trước.", 409);
+            var doc = d.Documents ?? new DriverDocument { DriverId = driverId, CreatedAt = clock.GetUtcNow() };
             if (input.VehicleRegistration is { } registration)
             {
                 Validate(driverId, registration.FrontImageUrl, registration.BackImageUrl);
@@ -92,8 +90,8 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
                     ExpiryDate = inspection.ExpiryDate, DocumentUrl = inspection.DocumentUrl, Status = DocumentStatus.Pending };
             }
             doc.UpdatedAt = clock.GetUtcNow();
-            if (d.VehicleDocuments is null) repository.AddDocuments(doc);
-            return Task.FromResult(Documents(d.PersonalDocuments, doc));
+            if (d.Documents is null) repository.AddDocuments(doc);
+            return Task.FromResult(Documents(doc));
         }, ct);
 
     public Task<DriverProfileResponse> SubmitAsync(Guid driverId, CancellationToken ct) =>
@@ -114,26 +112,25 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
                 throw new BusinessException("REVIEW_REASON_REQUIRED", "Cần lý do từ chối hoặc yêu cầu bổ sung.", 400);
             var today = DriverTime.LocalDate(clock.GetUtcNow());
             IReviewedDocument? document = input.Kind switch {
-                DriverDocumentKind.IdentityCard => d.PersonalDocuments?.IdentityCard,
-                DriverDocumentKind.DrivingLicense => d.PersonalDocuments?.DrivingLicense,
-                DriverDocumentKind.VehicleRegistration => d.VehicleDocuments?.VehicleRegistration,
-                DriverDocumentKind.VehicleInspection => d.VehicleDocuments?.VehicleInspection,
+                DriverDocumentKind.IdentityCard => d.Documents?.IdentityCard,
+                DriverDocumentKind.DrivingLicense => d.Documents?.DrivingLicense,
+                DriverDocumentKind.VehicleRegistration => d.Documents?.VehicleRegistration,
+                DriverDocumentKind.VehicleInspection => d.Documents?.VehicleInspection,
                 _ => null
             };
             if (document is null) throw new BusinessException("DOCUMENT_NOT_FOUND", "Không tìm thấy giấy tờ.", 404);
             var valid = input.Kind switch {
-                DriverDocumentKind.IdentityCard => DriverDocumentValidation.Identity(d.PersonalDocuments?.IdentityCard, driverId, today),
-                DriverDocumentKind.DrivingLicense => DriverDocumentValidation.License(d.PersonalDocuments?.DrivingLicense, driverId, today),
-                DriverDocumentKind.VehicleRegistration => DriverDocumentValidation.Registration(d.VehicleDocuments?.VehicleRegistration, driverId, today),
-                DriverDocumentKind.VehicleInspection => DriverDocumentValidation.Inspection(d.VehicleDocuments?.VehicleInspection, driverId, today),
+                DriverDocumentKind.IdentityCard => DriverDocumentValidation.Identity(d.Documents?.IdentityCard, driverId, today),
+                DriverDocumentKind.DrivingLicense => DriverDocumentValidation.License(d.Documents?.DrivingLicense, driverId, today),
+                DriverDocumentKind.VehicleRegistration => DriverDocumentValidation.Registration(d.Documents?.VehicleRegistration, driverId, today),
+                DriverDocumentKind.VehicleInspection => DriverDocumentValidation.Inspection(d.Documents?.VehicleInspection, driverId, today),
                 _ => false
             };
             if (input.Status == DocumentStatus.Approved && !valid) throw new BusinessException("DOCUMENT_INVALID", "Giấy tờ chưa đầy đủ hoặc không hợp lệ.", 409);
             document.Status = input.Status; document.RejectionReason = input.Status == DocumentStatus.Approved ? null : input.RejectionReason?.Trim();
-            var row = input.Kind is DriverDocumentKind.IdentityCard or DriverDocumentKind.DrivingLicense ? d.PersonalDocuments! : d.VehicleDocuments!;
-            row.UpdatedAt = clock.GetUtcNow();
+            d.Documents!.UpdatedAt = clock.GetUtcNow();
             if (input.Status != DocumentStatus.Approved) { Block(d); d.Profile.Status = DriverStatus.RequiresUpdate; }
-            return Task.FromResult(Documents(d.PersonalDocuments, d.VehicleDocuments));
+            return Task.FromResult(Documents(d.Documents));
         }, ct);
         if (input.Status != DocumentStatus.Approved) await sessions.SuspendAsync(driverId, ct);
         return result;
@@ -149,8 +146,8 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
             {
                 var issues = policy.ForSubmission(d, clock.GetUtcNow());
                 RequireNoIssues(issues.Where(x => x.Code.StartsWith("VEHICLE_") || x.Code is "REGISTRATION_INVALID" or "INSPECTION_INVALID" or "LICENSE_PLATE_MISMATCH").ToList());
-                if (d.VehicleDocuments?.VehicleRegistration?.Status != DocumentStatus.Approved ||
-                    vehicle.VehicleType == VehicleType.Car && options.Value.RequireCarInspection && d.VehicleDocuments?.VehicleInspection?.Status != DocumentStatus.Approved)
+                if (d.Documents?.VehicleRegistration?.Status != DocumentStatus.Approved ||
+                    vehicle.VehicleType == VehicleType.Car && options.Value.RequireCarInspection && d.Documents?.VehicleInspection?.Status != DocumentStatus.Approved)
                     throw new BusinessException("VEHICLE_DOCUMENTS_NOT_APPROVED", "Cần duyệt giấy tờ phương tiện trước.", 409);
             }
             else { Block(d); d.Profile.Status = input.Status == VehicleStatus.Suspended ? DriverStatus.Suspended : DriverStatus.RequiresUpdate; }
@@ -200,7 +197,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
         if (issues.Count != 0) throw new BusinessException(issues[0].Code, issues[0].Message, 409);
     }
     private static DriverProfileResponse Profile(DriverProfile p) => new(p.Id, p.FullName, p.AvatarUrl, p.DateOfBirth, p.Gender, p.OperatingArea, p.Status, p.IsOnline, p.AverageRating, p.RatingCount);
-    private static DriverVehicleResponse Vehicle(DriverVehicle v) => new(v.Id, v.VehicleType, v.Brand, v.Color, v.LicensePlate, v.SeatCount, v.Status, v.Images);
-    private static DriverDocumentsResponse Documents(DriverDocument? p, DriverDocument? v) => new(p?.IdentityCard, p?.DrivingLicense, p?.Contract, v?.VehicleRegistration, v?.VehicleInspection);
-    private static DriverOnboardingResponse Map(DriverAggregate d) => new(Profile(d.Profile), d.Vehicle is null ? null : Vehicle(d.Vehicle), Documents(d.PersonalDocuments, d.VehicleDocuments));
+    private static DriverVehicleResponse Vehicle(DriverVehicle v) => new(v.Id, v.VehicleType, v.Brand, v.Color, v.LicensePlate, v.SeatCount, v.Status);
+    private static DriverDocumentsResponse Documents(DriverDocument? d) => new(d?.IdentityCard, d?.DrivingLicense, d?.Contract, d?.VehicleRegistration, d?.VehicleInspection);
+    private static DriverOnboardingResponse Map(DriverAggregate d) => new(Profile(d.Profile), d.Vehicle is null ? null : Vehicle(d.Vehicle), Documents(d.Documents));
 }

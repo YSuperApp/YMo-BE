@@ -19,7 +19,6 @@ public sealed class DriverSessionConfiguration : IEntityTypeConfiguration<Driver
         b.HasIndex(x => x.DriverId).IsUnique().HasFilter("\"EndedAt\" IS NULL").HasDatabaseName("UX_DriverSessions_Open");
         b.HasIndex(x => new { x.DriverId, x.StartedAt });
         b.HasOne(x => x.Driver).WithMany().HasForeignKey(x => x.DriverId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne(x => x.Vehicle).WithMany().HasForeignKey(x => new { x.VehicleId, x.DriverId }).HasPrincipalKey(x => new { x.Id, x.DriverId }).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.VerificationResult).Jsonb().IsRequired();
         b.Property(x => x.StartedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
         b.Property(x => x.TotalOnlineSeconds).HasDefaultValue(0L);

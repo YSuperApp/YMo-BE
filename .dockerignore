@@ -3,6 +3,7 @@
 .vscode
 .vs
 .local
+storage
 **/bin
 **/obj
 **/node_modules

@@ -13,7 +13,7 @@ public sealed record EligibilityResponse(bool Eligible, IReadOnlyList<BusinessIs
 public sealed record FaceVerificationResponse(Guid RequestId, Guid VerificationToken, DateTimeOffset ExpiresAt);
 public sealed record DriverSessionResponse(Guid SessionId, DateTimeOffset StartedAt, DateTimeOffset? EndedAt,
     bool IsOnline, SessionStatus Status, long TotalOnlineSeconds, int CompletedTripCount,
-    bool SummaryIsFinal, string? PendingReason, VehicleSummary Vehicle);
+    bool SummaryIsFinal, string? PendingReason, VehicleSummary? Vehicle);
 public sealed record PageResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
 public sealed record DailySessionSummary(DateOnly Date, string TimeZone, long TotalOnlineSeconds, int? CompletedTripCount, bool TripStatisticsAvailable);
 

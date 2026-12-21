@@ -12,7 +12,10 @@ using YMo_BE.Repositories;
 using YMo_BE.Services;
 
 LocalEnvironment.Load(Directory.GetCurrentDirectory());
-var builder = WebApplication.CreateBuilder(args);
+var seedDriverDemo = args.Contains("--seed-driver-demo", StringComparer.Ordinal);
+var migrateDriverFiles = args.Contains("--migrate-driver-files-to-cloudinary", StringComparer.Ordinal);
+if (seedDriverDemo && migrateDriverFiles) throw new InvalidOperationException("Chạy seed demo và chuyển file bằng hai lệnh riêng.");
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-driver-demo" or "--migrate-driver-files-to-cloudinary")).ToArray());
 var clientOrigins = new AllowedClientOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>());
 builder.Services.AddSingleton(clientOrigins);
 builder.Services.AddCors(o => o.AddPolicy(AllowedClientOrigins.PolicyName, policy =>
@@ -33,6 +36,23 @@ builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSes
         o.VerificationLifetimeSeconds is >= 10 and <= 600 && !string.IsNullOrWhiteSpace(o.ContractVersion), "Cấu hình DriverSessions không hợp lệ.").ValidateOnStart();
 builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
+var storageProvider = builder.Configuration["FileStorage:Provider"] ?? "Local";
+if (!storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase) && !storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("FileStorage:Provider phải là Local hoặc Cloudinary.");
+builder.Services.Configure<DriverFileStorageOptions>(builder.Configuration.GetSection("FileStorage"));
+builder.Services.AddOptions<CloudinaryStorageOptions>().BindConfiguration("Cloudinary")
+    .Validate(o => !storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase) || o.IsConfigured(),
+        "Cần cấu hình Cloudinary:CloudName, ApiKey và ApiSecret ở Backend.").ValidateOnStart();
+builder.Services.AddScoped<LocalDriverFileStorage>();
+// Signed download URLs must never be logged by the default HttpClient logging handlers.
+builder.Services.AddHttpClient<CloudinaryDriverFileStorage>(http => http.Timeout = TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<IDriverFileStorage>(sp => storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase)
+    ? sp.GetRequiredService<CloudinaryDriverFileStorage>() : sp.GetRequiredService<LocalDriverFileStorage>());
+builder.Services.AddScoped<DriverFileUploadService>();
+builder.Services.AddScoped<DriverFileCloudMigration>();
+builder.Services.AddScoped<DriverDemoSeeder>();
 builder.Services.AddSingleton<IDriverVerificationStore, DriverVerificationStore>();
 builder.Services.AddSingleton<IDriverConnectionTracker, DriverConnectionTracker>();
 builder.Services.AddScoped<IDriverRepository, DriverRepository>();
@@ -47,6 +67,8 @@ builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("file-upload", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ =>
         new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("face", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
@@ -54,6 +76,21 @@ builder.Services.AddRateLimiter(o => {
 });
 
 var app = builder.Build();
+if (migrateDriverFiles)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var count = await scope.ServiceProvider.GetRequiredService<DriverFileCloudMigration>().RunAsync(CancellationToken.None);
+    app.Logger.LogInformation("Cloudinary migration verified: {FileCount} private files. Local originals and database keys preserved.", count);
+    return;
+}
+if (seedDriverDemo)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var seeded = await scope.ServiceProvider.GetRequiredService<DriverDemoSeeder>().SeedAsync(CancellationToken.None);
+    app.Logger.LogInformation("Demo driver ready: {Username}, DriverId={DriverId}, Created={Created}, PrivateFiles={FileCount}, Offline=true",
+        DriverDemoSeeder.Username, seeded.DriverId, seeded.Created, seeded.FileCount);
+    return;
+}
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();

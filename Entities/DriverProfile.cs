@@ -16,4 +16,5 @@ public class DriverProfile
     public decimal AverageRating { get; set; }
     public int RatingCount { get; set; }
     public DriverAccount Account { get; set; } = null!;
+    public DriverVehicle? Vehicle { get; set; }
 }

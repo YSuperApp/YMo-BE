@@ -1,0 +1,45 @@
+[
+    {
+        "file":  "honda-front.jpg",
+        "title":  "Honda Super Cub C125 - front",
+        "author":  "Tokumeigakarinoaoshima",
+        "license":  "CC BY-SA 4.0",
+        "licenseUrl":  "https://creativecommons.org/licenses/by-sa/4.0",
+        "sourceUrl":  "https://commons.wikimedia.org/wiki/File:Honda_Super_Cub_C125_(2BJ-JA48)_front.jpg",
+        "downloadUrl":  "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/Honda_Super_Cub_C125_%282BJ-JA48%29_front.jpg/1280px-Honda_Super_Cub_C125_%282BJ-JA48%29_front.jpg?utm_source=commons.wikimedia.org\u0026utm_campaign=imageinfo\u0026utm_content=thumbnail",
+        "modified":  false,
+        "note":  "Downloaded Wikimedia thumbnail, no local image modifications."
+    },
+    {
+        "file":  "honda-rear.jpg",
+        "title":  "Honda Super Cub C125 - rear",
+        "author":  "Tokumeigakarinoaoshima",
+        "license":  "CC BY-SA 4.0",
+        "licenseUrl":  "https://creativecommons.org/licenses/by-sa/4.0",
+        "sourceUrl":  "https://commons.wikimedia.org/wiki/File:Honda_Super_Cub_C125_(2BJ-JA48)_rear.jpg",
+        "downloadUrl":  "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Honda_Super_Cub_C125_%282BJ-JA48%29_rear.jpg/1280px-Honda_Super_Cub_C125_%282BJ-JA48%29_rear.jpg?utm_source=commons.wikimedia.org\u0026utm_campaign=imageinfo\u0026utm_content=thumbnail",
+        "modified":  false,
+        "note":  "Downloaded Wikimedia thumbnail, no local image modifications."
+    },
+    {
+        "file":  "honda-side.jpg",
+        "title":  "Honda Super Cub C125 - side",
+        "author":  "Tokumeigakarinoaoshima",
+        "license":  "CC BY-SA 4.0",
+        "licenseUrl":  "https://creativecommons.org/licenses/by-sa/4.0",
+        "sourceUrl":  "https://commons.wikimedia.org/wiki/File:Osaka_Auto_Messe_2019_(93)_-_Honda_Super_Cub_C125_(2BJ-JA48).jpg",
+        "downloadUrl":  "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/Osaka_Auto_Messe_2019_%2893%29_-_Honda_Super_Cub_C125_%282BJ-JA48%29.jpg/1280px-Osaka_Auto_Messe_2019_%2893%29_-_Honda_Super_Cub_C125_%282BJ-JA48%29.jpg?utm_source=commons.wikimedia.org\u0026utm_campaign=imageinfo\u0026utm_content=thumbnail",
+        "modified":  false,
+        "note":  "Downloaded Wikimedia thumbnail, no local image modifications."
+    },
+    {
+        "file":  "avatar.jpg",
+        "title":  "Stock portrait, unrelated to the fictional demo driver",
+        "author":  "Unsplash stock contributor",
+        "license":  "Unsplash License",
+        "licenseUrl":  "https://unsplash.com/license",
+        "sourceUrl":  "https://images.unsplash.com/photo-1500648767791-00dcc994a43e",
+        "downloadUrl":  "https://images.unsplash.com/photo-1500648767791-00dcc994a43e",
+        "modified":  false
+    }
+]
