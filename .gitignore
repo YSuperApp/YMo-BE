@@ -1,0 +1,36 @@
+bin/
+obj/
+**/bin/
+**/obj/
+.local/
+
+# Environment files and secrets
+.env
+.env.*
+*.env
+
+# Documentation
+doc/
+docs/
+documentation/
+*.doc
+*.docx
+
+# Tests
+test/
+tests/
+__tests__/
+*.Tests/
+*.Test/
+*Tests.cs
+*Test.cs
+*.test.*
+*.spec.*
+
+# Examples and configuration templates
+example/
+examples/
+*.example
+*.example.*
+
+*.user
