@@ -70,7 +70,13 @@ builder.Services.AddHttpClient<SelfHostedDriverFaceVerifier>(http => http.Timeou
 builder.Services.AddScoped<UnavailableDriverFaceVerifier>();
 builder.Services.AddScoped<IDriverFaceVerifier>(sp => faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase)
     ? sp.GetRequiredService<SelfHostedDriverFaceVerifier>() : sp.GetRequiredService<UnavailableDriverFaceVerifier>());
-builder.Services.AddScoped<IDriverTripGateway, UnavailableDriverTripGateway>();
+var tripProvider = builder.Configuration["DriverTrips:Provider"] ?? "Unavailable";
+if (!tripProvider.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) && !tripProvider.Equals("Demo", StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("DriverTrips:Provider phải là Unavailable hoặc Demo.");
+builder.Services.AddScoped<UnavailableDriverTripGateway>();
+builder.Services.AddScoped<DemoDriverTripGateway>();
+builder.Services.AddScoped<IDriverTripGateway>(sp => tripProvider.Equals("Demo", StringComparison.OrdinalIgnoreCase)
+    ? sp.GetRequiredService<DemoDriverTripGateway>() : sp.GetRequiredService<UnavailableDriverTripGateway>());
 builder.Services.AddSignalR(o => { o.EnableDetailedErrors = false; o.MaximumReceiveMessageSize = 16 * 1024; });
 builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
