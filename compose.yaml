@@ -11,7 +11,10 @@ x-backend-environment: &backend-environment
   DriverFace__Provider: ${DriverFace__Provider:-SelfHosted}
   DriverFace__ServiceUrl: http://127.0.0.1:8091/
   DriverFace__ServiceToken: ${DriverFace__ServiceToken:-}
-  DriverTrips__Provider: ${DriverTrips__Provider:-Demo}
+  DriverTrips__Provider: ${DriverTrips__Provider:-Database}
+  Dispatch__Enabled: ${Dispatch__Enabled:-false}
+  Dispatch__RedisConnection: redis:6379,abortConnect=false
+  Dispatch__GoogleRoutesApiKey: ${Dispatch__GoogleRoutesApiKey:-}
   Cors__AllowedOrigins__1: ${Cors__AllowedOrigins__1:-}
   Cors__AllowedOrigins__2: ${Cors__AllowedOrigins__2:-}
   Cors__AllowedOrigins__3: ${Cors__AllowedOrigins__3:-}
@@ -31,6 +34,18 @@ x-backend-environment: &backend-environment
   DriverSessions__ContractVersion: ${DriverSessions__ContractVersion:-1.0}
 
 services:
+  redis:
+    image: redis:8.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
   db:
     image: postgres:18-alpine
     environment:
@@ -71,6 +86,8 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m,mode=1777
     depends_on:
+      redis:
+        condition: service_healthy
       db:
         condition: service_healthy
       migrate:

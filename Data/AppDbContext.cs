@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using YMo_BE.Entities;
+using YMo_BE.Dispatch;
 
 namespace YMo_BE.Data;
 
@@ -11,6 +12,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DriverDocument> DriverDocuments => Set<DriverDocument>();
     public DbSet<DriverSession> DriverSessions => Set<DriverSession>();
     public DbSet<DriverTripPreferences> DriverTripPreferences => Set<DriverTripPreferences>();
+    public DbSet<DispatchTrip> DispatchTrips => Set<DispatchTrip>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

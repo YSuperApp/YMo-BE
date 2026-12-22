@@ -22,6 +22,116 @@ namespace YMo_BE.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomerIssuer")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("CustomerSubject")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("DestinationLabel")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<double>("DestinationLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("DestinationLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset>("DispatchAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DriverSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Payment")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PickupCell")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
+
+                    b.Property<string>("PickupLabel")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<double>("PickupLatitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("PickupLongitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ScheduledPickupAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("SearchUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("VehicleType")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DispatchTrips_ActiveDriver")
+                        .HasFilter("\"Status\" IN (1,2,3)");
+
+                    b.HasIndex("DriverId", "CompletedAt");
+
+                    b.HasIndex("DriverSessionId", "DriverId");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.HasIndex("CustomerIssuer", "CustomerSubject", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("DispatchTrips", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DispatchTrips_Assignment", "(\"DriverId\" IS NULL) = (\"DriverSessionId\" IS NULL) AND (\"Status\" NOT IN (1,2,3,4) OR (\"DriverId\" IS NOT NULL AND \"AssignedAt\" IS NOT NULL)) AND (\"Status\" <> 4 OR \"CompletedAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_DispatchTrips_Coordinates", "\"PickupLatitude\" BETWEEN -90 AND 90 AND \"PickupLongitude\" BETWEEN -180 AND 180 AND \"DestinationLatitude\" BETWEEN -90 AND 90 AND \"DestinationLongitude\" BETWEEN -180 AND 180");
+
+                            t.HasCheckConstraint("CK_DispatchTrips_Times", "\"SearchUntil\" > \"DispatchAt\" AND \"DispatchAt\" >= \"CreatedAt\" AND (\"CompletedAt\" IS NULL OR \"CompletedAt\" >= \"AssignedAt\")");
+
+                            t.HasCheckConstraint("CK_DispatchTrips_Values", "\"Status\" BETWEEN 0 AND 6 AND \"VehicleType\" IN (1,2) AND \"Payment\" IN (0,1) AND length(\"PickupLabel\") > 0 AND length(\"DestinationLabel\") > 0 AND length(\"CustomerIssuer\") > 0 AND length(\"CustomerSubject\") > 0");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -307,6 +417,20 @@ namespace YMo_BE.Migrations
 
                             t.HasCheckConstraint("CK_DriverVehicles_Type", "\"VehicleType\" IN (1, 2)");
                         });
+                });
+
+            modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Entities.DriverSession", null)
+                        .WithMany()
+                        .HasForeignKey("DriverSessionId", "DriverId")
+                        .HasPrincipalKey("Id", "DriverId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverDocument", b =>
