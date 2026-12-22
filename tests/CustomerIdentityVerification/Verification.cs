@@ -15,7 +15,7 @@ public static class Verification
     private static int checks;
     private static readonly string CustomerKey = new('C', 48), DriverKey = new('D', 48), AdminKey = new('A', 48);
     private static void Check(bool value, string label) { if (!value) throw new Exception(label); checks++; }
-    private static Dictionary<string, string?> Settings(bool enabled = true) {
+    internal static Dictionary<string, string?> Settings(bool enabled = true) {
         var settings = new Dictionary<string, string?> {
             ["DriverJwt:SigningKey"] = DriverKey, ["DriverJwt:Issuer"] = "driver-test", ["DriverJwt:Audience"] = "driver-audience",
             ["AdminJwt:SigningKey"] = AdminKey, ["AdminJwt:Issuer"] = "admin-test", ["AdminJwt:Audience"] = "admin-audience"
@@ -46,7 +46,11 @@ public static class Verification
         using var request = new HttpRequestMessage(HttpMethod.Get, path); if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var response = await client.SendAsync(request); Check(response.StatusCode == expected, path + " expected " + expected + " got " + response.StatusCode); return response;
     }
-    public static async Task Main() {
+    public static async Task Main(string[] args) {
+        if (args.Length > 0) {
+            if (args.Length != 1 || args[0] != "--prepare-dev-config") throw new ArgumentException("Unsupported verification command.");
+            DevSessionProvisioning.Prepare(); return;
+        }
         await using (var app = await Start(true)) {
             using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
             using var good = await Expect(client, "/api/customer/identity", Token(), HttpStatusCode.OK);
@@ -83,6 +87,7 @@ public static class Verification
             try { new ServiceCollection().AddCustomerAuthentication(new ConfigurationBuilder().AddInMemoryCollection(settings).Build()); throw new Exception("Unsafe config accepted"); }
             catch (InvalidOperationException) { checks++; }
         }
+        await DevSessionVerification.Run();
         Console.WriteLine("PASS " + checks + " Customer auth/identity checks; isolated HTTP hosts, no DB or real credentials.");
     }
 }
