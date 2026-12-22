@@ -115,7 +115,7 @@ namespace YMo_BE.Migrations
                         .ValueGeneratedOnAdd()
                         .HasPrecision(3, 2)
                         .HasColumnType("numeric(3,2)")
-                        .HasDefaultValue(0m);
+                        .HasDefaultValue(5m);
 
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date");

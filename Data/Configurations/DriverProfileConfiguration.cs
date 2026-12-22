@@ -22,7 +22,7 @@ public sealed class DriverProfileConfiguration : IEntityTypeConfiguration<Driver
         b.Property(x => x.OperatingArea).HasMaxLength(255);
         b.Property(x => x.Status).HasDefaultValue(DriverStatus.Draft);
         b.Property(x => x.IsOnline).HasDefaultValue(false);
-        b.Property(x => x.AverageRating).HasPrecision(3, 2).HasDefaultValue(0m);
+        b.Property(x => x.AverageRating).HasPrecision(3, 2).HasDefaultValue(5m).HasSentinel(-1m);
         b.Property(x => x.RatingCount).HasDefaultValue(0);
     }
 }
