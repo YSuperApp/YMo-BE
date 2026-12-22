@@ -60,6 +60,8 @@ builder.Services.AddScoped<DriverEligibilityPolicy>();
 builder.Services.AddScoped<IDriverSessionService, DriverSessionService>();
 builder.Services.AddScoped<DriverAuthService>();
 builder.Services.AddScoped<DriverProfileService>();
+builder.Services.AddScoped<IDriverTripPreferencesRepository, DriverTripPreferencesRepository>();
+builder.Services.AddScoped<DriverTripPreferencesService>();
 var faceProvider = builder.Configuration["DriverFace:Provider"] ?? "Unavailable";
 if (!faceProvider.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) && !faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase))
     throw new InvalidOperationException("DriverFace:Provider phải là Unavailable hoặc SelfHosted.");

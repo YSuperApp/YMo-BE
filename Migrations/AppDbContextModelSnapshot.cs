@@ -218,6 +218,36 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.DriverTripPreferences", b =>
+                {
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("AcceptCash")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AcceptOnlinePayment")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AcceptScheduledTrips")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("AutoAcceptTrips")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.HasKey("DriverId");
+
+                    b.ToTable("DriverTripPreferences", (string)null);
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverVehicle", b =>
                 {
                     b.Property<Guid>("Id")
@@ -310,6 +340,15 @@ namespace YMo_BE.Migrations
                         .IsRequired();
 
                     b.Navigation("Driver");
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverTripPreferences", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithOne()
+                        .HasForeignKey("YMo_BE.Entities.DriverTripPreferences", "DriverId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverVehicle", b =>
