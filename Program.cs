@@ -10,6 +10,7 @@ using YMo_BE.Interfaces;
 using YMo_BE.Middlewares;
 using YMo_BE.Repositories;
 using YMo_BE.Services;
+using YMo_BE.Dispatch;
 
 LocalEnvironment.Load(Directory.GetCurrentDirectory());
 var seedDriverDemo = args.Contains("--seed-driver-demo", StringComparer.Ordinal);
@@ -63,6 +64,25 @@ builder.Services.AddScoped<DriverAuthService>();
 builder.Services.AddScoped<DriverProfileService>();
 builder.Services.AddScoped<IDriverTripPreferencesRepository, DriverTripPreferencesRepository>();
 builder.Services.AddScoped<DriverTripPreferencesService>();
+builder.Services.AddOptions<DispatchOptions>().BindConfiguration("Dispatch")
+    .Validate(o => o.H3Resolution is >= 7 and <= 10 && o.MaxSearchRing is >= 0 and <= 8 && o.MaxCandidates is >= 1 and <= 25 &&
+        o.PresenceLifetimeSeconds is >= 15 and <= 60 && o.OfferLifetimeSeconds is >= 10 and <= 60 &&
+        o.SearchLifetimeSeconds is >= 60 and <= 600 && o.SweepSeconds is >= 1 and <= 15 && o.MaxPickupSeconds is >= 60 and <= 3600 &&
+        o.RedisPrefix.Length is > 0 and <= 100 && o.RedisPrefix.Contains("{presence}") &&
+        (!o.Enabled || (!string.IsNullOrWhiteSpace(o.RedisConnection) && !string.IsNullOrWhiteSpace(o.GoogleRoutesApiKey))),
+        "Cấu hình Dispatch không hợp lệ; khi bật cần RedisConnection và GoogleRoutesApiKey.").ValidateOnStart();
+builder.Services.AddSingleton<DispatchGrid>();
+builder.Services.AddSingleton<RedisDriverPresenceStore>();
+builder.Services.AddSingleton<IDriverPresenceStore>(sp => sp.GetRequiredService<RedisDriverPresenceStore>());
+builder.Services.AddSingleton<IDriverTripInbox, RedisDriverTripInbox>();
+builder.Services.AddScoped<DriverDispatchService>();
+builder.Services.AddScoped<DispatchBookingService>();
+builder.Services.AddScoped<DispatchMatcher>();
+builder.Services.AddScoped<IDispatchEvents, SignalRDispatchEvents>();
+builder.Services.AddHttpClient<GooglePickupRouting>(http => http.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddScoped<IPickupRouting>(sp => sp.GetRequiredService<GooglePickupRouting>());
+builder.Services.AddHostedService<DispatchWorker>();
 var faceProvider = builder.Configuration["DriverFace:Provider"] ?? "Unavailable";
 if (!faceProvider.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) && !faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase))
     throw new InvalidOperationException("DriverFace:Provider phải là Unavailable hoặc SelfHosted.");
@@ -73,18 +93,24 @@ builder.Services.AddHttpClient<SelfHostedDriverFaceVerifier>(http => http.Timeou
 builder.Services.AddScoped<UnavailableDriverFaceVerifier>();
 builder.Services.AddScoped<IDriverFaceVerifier>(sp => faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase)
     ? sp.GetRequiredService<SelfHostedDriverFaceVerifier>() : sp.GetRequiredService<UnavailableDriverFaceVerifier>());
-var tripProvider = builder.Configuration["DriverTrips:Provider"] ?? "Unavailable";
-if (!tripProvider.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) && !tripProvider.Equals("Demo", StringComparison.OrdinalIgnoreCase))
-    throw new InvalidOperationException("DriverTrips:Provider phải là Unavailable hoặc Demo.");
+var tripProvider = builder.Configuration["DriverTrips:Provider"] ?? "Database";
+if (!new[] { "Unavailable", "Demo", "Database" }.Contains(tripProvider, StringComparer.OrdinalIgnoreCase))
+    throw new InvalidOperationException("DriverTrips:Provider phải là Unavailable, Demo hoặc Database.");
 builder.Services.AddScoped<UnavailableDriverTripGateway>();
 builder.Services.AddScoped<DemoDriverTripGateway>();
-builder.Services.AddScoped<IDriverTripGateway>(sp => tripProvider.Equals("Demo", StringComparison.OrdinalIgnoreCase)
-    ? sp.GetRequiredService<DemoDriverTripGateway>() : sp.GetRequiredService<UnavailableDriverTripGateway>());
+builder.Services.AddScoped<DatabaseDriverTripGateway>();
+builder.Services.AddScoped<IDriverTripGateway>(sp => tripProvider.Equals("Database", StringComparison.OrdinalIgnoreCase)
+    ? sp.GetRequiredService<DatabaseDriverTripGateway>() : tripProvider.Equals("Demo", StringComparison.OrdinalIgnoreCase)
+        ? sp.GetRequiredService<DemoDriverTripGateway>() : sp.GetRequiredService<UnavailableDriverTripGateway>());
 builder.Services.AddSignalR(o => { o.EnableDetailedErrors = false; o.MaximumReceiveMessageSize = 16 * 1024; });
 builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("driver-location", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("booking", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("file-upload", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
         new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ =>

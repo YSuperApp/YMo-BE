@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using YMo_BE.DTOs;
 using YMo_BE.Helpers;
 using YMo_BE.Interfaces;
+using YMo_BE.Dispatch;
 
 namespace YMo_BE.Hubs;
 
@@ -27,4 +28,10 @@ public sealed class SignalRDriverSessionEvents(IHubContext<DriverSessionHub> hub
 {
     public Task ChangedAsync(Guid driverId, DriverSessionResponse session, CancellationToken ct) =>
         hub.Clients.Group(DriverSessionHub.Group(driverId)).SendAsync("SessionChanged", session, ct);
+}
+
+public sealed class SignalRDispatchEvents(IHubContext<DriverSessionHub> hub) : IDispatchEvents
+{
+    public Task ChangedAsync(Guid driverId, CancellationToken ct) =>
+        hub.Clients.Group(DriverSessionHub.Group(driverId)).SendAsync("DispatchChanged", ct);
 }
