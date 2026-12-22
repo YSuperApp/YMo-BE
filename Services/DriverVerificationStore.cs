@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using YMo_BE.DTOs;
 using YMo_BE.Entities;
@@ -27,7 +26,7 @@ public sealed class DriverVerificationStore(IOptions<DriverSessionOptions> optio
         lock (entry.Gate)
         {
             entry.Challenge = new(driverId, vehicleId, Guid.NewGuid(), now, now.AddSeconds(options.Value.VerificationLifetimeSeconds),
-                referenceKey, RandomNumberGenerator.GetInt32(2) == 0 ? "closer" : "farther");
+                referenceKey, "steady");
             entry.Result = null; entry.Token = Guid.Empty; entry.Consumed = false;
             return entry.Challenge;
         }

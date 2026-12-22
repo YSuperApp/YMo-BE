@@ -5,7 +5,7 @@ using YMo_BE.Enums;
 namespace YMo_BE.Interfaces;
 
 public sealed record StartChallenge(Guid DriverId, Guid VehicleId, Guid RequestId, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt,
-    string? ReferenceKey = null, string Motion = "closer");
+    string? ReferenceKey = null, string Motion = "steady");
 public sealed record VerifiedSessionGrant(StartChallenge Challenge, VerificationResult Result);
 public sealed record ClosingIntent(SessionStatus FinalStatus, DateTimeOffset? EndedAt);
 

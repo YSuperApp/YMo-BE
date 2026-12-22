@@ -34,7 +34,7 @@ public sealed class SelfHostedDriverFaceVerifier : IDriverVideoFaceVerifier
     public async Task<FaceVerificationDecision> VerifyVideoAsync(Guid driverId, Guid requestId, string referenceKey, string motion, Stream video, CancellationToken ct)
     {
         DriverFileKeys.ContentType(driverId, referenceKey);
-        if (motion is not ("closer" or "farther")) throw new BusinessException("FACE_CHALLENGE_INVALID", "Yêu cầu quét không hợp lệ.", 400);
+        if (motion is not ("steady" or "closer" or "farther")) throw new BusinessException("FACE_CHALLENGE_INVALID", "Yêu cầu quét không hợp lệ.", 400);
         var reference = await files.OpenReadAsync(driverId, referenceKey, ct);
         await using var referenceStream = reference.Stream;
         if (reference.ContentType is not ("image/jpeg" or "image/png" or "image/webp") || referenceStream.Length > 5 * 1024 * 1024)

@@ -71,7 +71,7 @@ async def read_bounded(upload, limit):
 @app.post("/verify", dependencies=[Depends(authorize)])
 async def verify(driver_id: UUID = Form(...), request_id: UUID = Form(...), motion: str = Form(...),
                  video: UploadFile = File(...), reference: UploadFile = File(...)):
-    if motion not in ("closer", "farther"):
+    if motion not in ("steady", "closer", "farther"):
         raise HTTPException(400, "Invalid challenge")
     video_bytes = await read_bounded(video, MAX_VIDEO)
     reference_bytes = await read_bounded(reference, MAX_REFERENCE)

@@ -15,11 +15,13 @@ class VerificationError(Exception):
         super().__init__(code)
 
 def check_motion(areas, motion):
-    if len(areas) < 12 or motion not in ("closer", "farther"):
+    if len(areas) < 12 or motion not in ("steady", "closer", "farther"):
         return False
     values = np.asarray(areas, dtype=np.float64)
     if not np.isfinite(values).all() or np.any(values <= 0):
         return False
+    if motion == "steady":
+        return True
     third = len(values) // 3
     start, middle, end = (float(np.median(part)) for part in (values[:third], values[third:2*third], values[2*third:]))
     changed = middle / start >= 1.35 if motion == "closer" else middle / start <= 0.70
