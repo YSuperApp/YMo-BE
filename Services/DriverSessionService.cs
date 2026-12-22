@@ -15,6 +15,11 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     public async Task<EligibilityResponse> EligibilityAsync(Guid driverId, EligibilityRequest request, CancellationToken ct)
     {
         var driver = await ReadAsync(driverId, ct);
+        if (driver.OpenSession is { Status: SessionStatus.Closing } closing)
+        {
+            await SweepAsync(driverId, closing.Id, ct);
+            driver = await ReadAsync(driverId, ct);
+        }
         var issues = policy.Evaluate(driver, clock.GetUtcNow()).ToList();
         if (request.VehicleId == Guid.Empty || driver.Vehicle?.Id != request.VehicleId)
             issues.Add(new("VEHICLE_NOT_OWNED", "Phương tiện không thuộc tài xế.") );

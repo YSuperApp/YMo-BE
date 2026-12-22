@@ -13,7 +13,7 @@ public class DriverProfile
     public string? OperatingArea { get; set; }
     public DriverStatus Status { get; set; } = DriverStatus.Draft;
     public bool IsOnline { get; set; }
-    public decimal AverageRating { get; set; }
+    public decimal AverageRating { get; set; } = 5m;
     public int RatingCount { get; set; }
     public DriverAccount Account { get; set; } = null!;
     public DriverVehicle? Vehicle { get; set; }

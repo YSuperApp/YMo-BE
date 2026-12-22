@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DriverVehicle> DriverVehicles => Set<DriverVehicle>();
     public DbSet<DriverDocument> DriverDocuments => Set<DriverDocument>();
     public DbSet<DriverSession> DriverSessions => Set<DriverSession>();
+    public DbSet<DriverTripPreferences> DriverTripPreferences => Set<DriverTripPreferences>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -11,6 +11,7 @@ x-backend-environment: &backend-environment
   DriverFace__Provider: ${DriverFace__Provider:-SelfHosted}
   DriverFace__ServiceUrl: http://127.0.0.1:8091/
   DriverFace__ServiceToken: ${DriverFace__ServiceToken:-}
+  DriverTrips__Provider: ${DriverTrips__Provider:-Demo}
   Cors__AllowedOrigins__1: ${Cors__AllowedOrigins__1:-}
   Cors__AllowedOrigins__2: ${Cors__AllowedOrigins__2:-}
   Cors__AllowedOrigins__3: ${Cors__AllowedOrigins__3:-}
