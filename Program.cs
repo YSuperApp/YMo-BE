@@ -35,6 +35,7 @@ builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSes
     .Validate(o => o.HeartbeatTimeoutSeconds is >= 10 and <= 86400 && o.SweepIntervalSeconds is >= 1 and <= 300 &&
         o.VerificationLifetimeSeconds is >= 10 and <= 600 && !string.IsNullOrWhiteSpace(o.ContractVersion), "Cấu hình DriverSessions không hợp lệ.").ValidateOnStart();
 builder.Services.AddDriverAuthentication(builder.Configuration);
+builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddSingleton(TimeProvider.System);
 var storageProvider = builder.Configuration["FileStorage:Provider"] ?? "Local";
 if (!storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase) && !storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase))
