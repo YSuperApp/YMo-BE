@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using YMo_BE.Dispatch;
 using YMo_BE.Helpers;
@@ -17,6 +18,9 @@ public sealed class DriverDispatchController(DriverDispatchService dispatch) : C
     { await dispatch.RemoveLocationAsync(User.DriverId(), sessionId, ct); return NoContent(); }
     [HttpGet("state")]
     public Task<DriverDispatchState> State(CancellationToken ct) => dispatch.StateAsync(User.DriverId(), ct);
+    [HttpGet("demand")]
+    public Task<DispatchDemandResponse> Demand([FromQuery, BindRequired] double latitude, [FromQuery, BindRequired] double longitude,
+        [FromServices] DispatchDemandService demand, CancellationToken ct) => demand.ReadAsync(User.DriverId(), latitude, longitude, ct);
     [HttpPost("trips/{id:guid}/accept")]
     public Task<DispatchTripResponse> Accept(Guid id, CancellationToken ct) => dispatch.AcceptAsync(User.DriverId(), id, ct);
     [HttpPost("trips/{id:guid}/decline")]
