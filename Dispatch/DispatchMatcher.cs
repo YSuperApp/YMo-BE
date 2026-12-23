@@ -47,7 +47,8 @@ public sealed class DispatchMatcher(AppDbContext db, DriverDispatchService servi
             var ids = available.ToArray();
             var eligible = await db.DriverProfiles.AsNoTracking().Where(d => ids.Contains(d.Id) && d.IsOnline && d.Status == DriverStatus.Active &&
                 db.DriverVehicles.Any(v => v.DriverId == d.Id && v.Status == VehicleStatus.Approved && v.VehicleType == trip.VehicleType) &&
-                !db.DispatchTrips.Any(t => t.DriverId == d.Id && (t.Status == DispatchTripStatus.Assigned || t.Status == DispatchTripStatus.Arrived || t.Status == DispatchTripStatus.InProgress)) &&
+                !db.TripAssignments.Any(t => t.DriverId == d.Id && t.EndedAt == null) &&
+                !db.TripAssignments.Any(t => t.TripId == tripId && t.DriverId == d.Id && t.Status == TripAssignmentStatus.Cancelled) &&
                 !db.DriverTripPreferences.Any(p => p.DriverId == d.Id &&
                     ((trip.Payment == DispatchPayment.Cash && !p.AcceptCash) || (trip.Payment == DispatchPayment.Online && !p.AcceptOnlinePayment) || (trip.ScheduledPickupAt != null && !p.AcceptScheduledTrips))))
                 .Select(d => d.Id).ToArrayAsync(ct);
@@ -74,6 +75,7 @@ public sealed class DispatchMatcher(AppDbContext db, DriverDispatchService servi
         var trip = await service.LockTripAsync(tripId, ct);
         if (trip.Status != DispatchTripStatus.Searching || trip.SearchUntil > clock.GetUtcNow()) return;
         trip.Status = DispatchTripStatus.Unmatched;
+        trip.EndedAt = clock.GetUtcNow(); trip.UpdatedAt = trip.EndedAt.Value;
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         await service.ClearNotificationsAsync(tripId, null, ct);
     }

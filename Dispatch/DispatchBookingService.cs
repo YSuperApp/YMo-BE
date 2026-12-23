@@ -23,7 +23,7 @@ public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, T
         // Serialize only retries for this authenticated owner/request, including simultaneous first creates.
         var key = JsonSerializer.Serialize(new[] { owner.Issuer, owner.Subject, input.RequestId.ToString("D") });
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
-        var existing = await db.DispatchTrips.AsNoTracking().SingleOrDefaultAsync(x => x.CustomerIssuer == owner.Issuer &&
+        var existing = await db.DispatchTrips.AsNoTracking().Include(x => x.Assignments).SingleOrDefaultAsync(x => x.CustomerIssuer == owner.Issuer &&
             x.CustomerSubject == owner.Subject && x.RequestId == input.RequestId, ct);
         if (existing is not null)
         {
@@ -44,31 +44,40 @@ public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, T
             PickupLabel = input.PickupLabel.Trim(), DestinationLabel = input.DestinationLabel.Trim(),
             VehicleType = input.VehicleType, Payment = input.Payment, ScheduledPickupAt = input.ScheduledPickupAt,
             PickupCell = grid.Cell(input.PickupLatitude, input.PickupLongitude, settings.Value.H3Resolution),
-            CreatedAt = now, DispatchAt = dispatchAt, NextAttemptAt = dispatchAt, SearchUntil = dispatchAt.AddSeconds(settings.Value.SearchLifetimeSeconds) };
+            CreatedAt = now, UpdatedAt = now, DispatchAt = dispatchAt, NextAttemptAt = dispatchAt, SearchUntil = dispatchAt.AddSeconds(settings.Value.SearchLifetimeSeconds) };
         db.DispatchTrips.Add(trip); await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return DriverDispatchService.Map(trip);
     }
     public async Task<DispatchTripResponse> GetAsync(CustomerIdentity owner, Guid id, CancellationToken ct) =>
-        DriverDispatchService.Map(await db.DispatchTrips.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id &&
+        DriverDispatchService.Map(await db.DispatchTrips.AsNoTracking().Include(x => x.Assignments).SingleOrDefaultAsync(x => x.Id == id &&
             x.CustomerIssuer == owner.Issuer && x.CustomerSubject == owner.Subject, ct) ?? throw DriverDispatchService.Missing());
 
     public async Task<DispatchTripResponse> CancelAsync(CustomerIdentity owner, Guid id, CancellationToken ct)
     {
         db.ChangeTracker.Clear(); await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var trip = await db.DispatchTrips.FromSqlInterpolated($"SELECT * FROM \"DispatchTrips\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
+        var trip = await db.DispatchTrips.FromSqlInterpolated($"SELECT * FROM \"DispatchTrips\" WHERE \"Id\" = {id} FOR UPDATE").Include(x => x.Assignments).SingleOrDefaultAsync(ct)
             ?? throw DriverDispatchService.Missing();
         if (trip.CustomerIssuer != owner.Issuer || trip.CustomerSubject != owner.Subject) throw DriverDispatchService.Missing();
         if (trip.Status == DispatchTripStatus.InProgress || trip.Status == DispatchTripStatus.Completed)
             throw new BusinessException("TRIP_CANNOT_CANCEL", "Chuyến đã bắt đầu hoặc hoàn tất nên không thể hủy tại đây.", 409);
-        trip.Status = DispatchTripStatus.Cancelled;
+        var now = clock.GetUtcNow();
+        var assignment = trip.Assignments.SingleOrDefault(x => x.EndedAt == null);
+        if (trip.Status != DispatchTripStatus.Cancelled)
+        {
+            trip.Status = DispatchTripStatus.Cancelled; trip.CancelledBy = TripCancellationActor.Customer;
+            trip.CancellationReason = "Khách hàng hủy chuyến."; trip.EndedAt = now; trip.UpdatedAt = now;
+            if (assignment is not null) { assignment.Status = TripAssignmentStatus.Cancelled; assignment.CancelledBy = TripCancellationActor.Customer;
+                assignment.CancellationReason = trip.CancellationReason; assignment.EndedAt = now; assignment.UpdatedAt = now; }
+            if (trip.Fare is {PaymentStatus: TripPaymentStatus.Pending} fare) fare.PaymentStatus = TripPaymentStatus.Cancelled;
+        }
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         IReadOnlyList<Guid> recipients = [];
         try { recipients = await inbox.ClearTripAsync(id, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { /* DB status prevents stale acceptance; cache TTL cleans up. */ }
-        foreach (var driverId in recipients.Append(trip.DriverId ?? Guid.Empty).Where(x => x != Guid.Empty).Distinct())
+        foreach (var driverId in recipients.Append(assignment?.DriverId ?? Guid.Empty).Where(x => x != Guid.Empty).Distinct())
         { try { await events.ChangedAsync(driverId, ct); } catch (Exception ex) when (ex is not OperationCanceledException) { /* REST recovers missed invalidations. */ } }
-        if (trip.DriverId is { } assignedDriver && trip.DriverSessionId is { } sessionId && sessions is not null)
-        { try { await sessions.TripSettledAsync(assignedDriver, sessionId, ct); } catch (BusinessException) { /* Session monitor retries settlement. */ } }
+        if (assignment is not null && sessions is not null)
+        { try { await sessions.TripSettledAsync(assignment.DriverId, assignment.DriverSessionId, ct); } catch (BusinessException) { /* Session monitor retries settlement. */ } }
         return DriverDispatchService.Map(trip);
     }
 }
