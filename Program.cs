@@ -66,6 +66,8 @@ builder.Services.AddScoped<IDriverTripPreferencesRepository, DriverTripPreferenc
 builder.Services.AddScoped<DriverTripPreferencesService>();
 builder.Services.AddScoped<IDriverBankRepository, DriverBankRepository>();
 builder.Services.AddScoped<DriverBankService>();
+builder.Services.AddScoped<IDriverWalletRepository, DriverWalletRepository>();
+builder.Services.AddScoped<DriverWalletService>();
 builder.Services.AddOptions<DispatchOptions>().BindConfiguration("Dispatch")
     .Validate(o => o.H3Resolution is >= 7 and <= 10 && o.MaxSearchRing is >= 0 and <= 8 && o.MaxCandidates is >= 1 and <= 25 &&
         o.PresenceLifetimeSeconds is >= 15 and <= 60 && o.OfferLifetimeSeconds is >= 10 and <= 60 &&

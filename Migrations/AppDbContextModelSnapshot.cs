@@ -472,6 +472,184 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.DriverWallet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Balance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("HeldBalance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverId")
+                        .IsUnique();
+
+                    b.ToTable("DriverWallet", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DriverWallet_Balances", "\"Balance\" >= 0 AND \"HeldBalance\" >= 0");
+
+                            t.HasCheckConstraint("CK_DriverWallet_Times", "\"UpdatedAt\" >= \"CreatedAt\"");
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverWalletTransaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("HeldBalanceAfter")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("WithdrawalId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("TripId");
+
+                    b.HasIndex("WithdrawalId", "WalletId");
+
+                    b.HasIndex("WalletId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("DriverWalletTransaction", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DriverWalletTransaction_Reference", "(\"Type\" IN (3,4,5) AND \"WithdrawalId\" IS NOT NULL AND \"TripId\" IS NULL) OR (\"Type\" IN (1,2) AND \"WithdrawalId\" IS NULL AND (\"Type\" <> 1 OR \"TripId\" IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_DriverWalletTransaction_Required", "length(btrim(\"IdempotencyKey\")) > 0 AND length(btrim(\"Description\")) > 0");
+
+                            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"BalanceAfter\" >= 0 AND \"HeldBalanceAfter\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverWithdrawal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("TransferImageUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<string>("TransferReference")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WalletId", "DriverId");
+
+                    b.HasIndex("DriverId", "Status", "CreatedAt");
+
+                    b.ToTable("DriverWithdrawal", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DriverWithdrawal_Evidence", "(\"Status\" = 2 AND \"CompletedAt\" IS NOT NULL AND \"TransferImageUrl\" IS NOT NULL AND length(btrim(\"TransferImageUrl\")) > 0) OR (\"Status\" <> 2 AND \"CompletedAt\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_DriverWithdrawal_Rejection", "\"Status\" <> 3 OR (\"Note\" IS NOT NULL AND length(btrim(\"Note\")) > 0)");
+
+                            t.HasCheckConstraint("CK_DriverWithdrawal_Times", "\"UpdatedAt\" >= \"CreatedAt\" AND (\"CompletedAt\" IS NULL OR \"CompletedAt\" >= \"CreatedAt\")");
+
+                            t.HasCheckConstraint("CK_DriverWithdrawal_Values", "\"Amount\" > 0 AND \"Status\" BETWEEN 0 AND 4");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
                 {
                     b.HasOne("YMo_BE.Entities.DriverProfile", null)
@@ -546,6 +724,51 @@ namespace YMo_BE.Migrations
                         .IsRequired();
 
                     b.Navigation("Driver");
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverWallet", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithOne()
+                        .HasForeignKey("YMo_BE.Entities.DriverWallet", "DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverWalletTransaction", b =>
+                {
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Entities.DriverWallet", null)
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Entities.DriverWithdrawal", null)
+                        .WithMany()
+                        .HasForeignKey("WithdrawalId", "WalletId")
+                        .HasPrincipalKey("Id", "WalletId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverWithdrawal", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Entities.DriverWallet", null)
+                        .WithMany()
+                        .HasForeignKey("WalletId", "DriverId")
+                        .HasPrincipalKey("Id", "DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverAccount", b =>

@@ -13,6 +13,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DriverSession> DriverSessions => Set<DriverSession>();
     public DbSet<DriverTripPreferences> DriverTripPreferences => Set<DriverTripPreferences>();
     public DbSet<DriverBank> DriverBanks => Set<DriverBank>();
+    public DbSet<DriverWallet> DriverWallets => Set<DriverWallet>();
+    public DbSet<DriverWalletTransaction> DriverWalletTransactions => Set<DriverWalletTransaction>();
+    public DbSet<DriverWithdrawal> DriverWithdrawals => Set<DriverWithdrawal>();
     public DbSet<DispatchTrip> DispatchTrips => Set<DispatchTrip>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
