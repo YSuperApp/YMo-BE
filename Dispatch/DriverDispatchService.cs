@@ -39,9 +39,9 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     public async Task<DriverDispatchState> StateAsync(Guid driverId, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var trip = await db.DispatchTrips.AsNoTracking().SingleOrDefaultAsync(x => x.DriverId == driverId &&
-            (x.Status == DispatchTripStatus.Assigned || x.Status == DispatchTripStatus.Arrived || x.Status == DispatchTripStatus.InProgress), ct);
-        if (trip is not null) return new(Options.Enabled, Options.H3Resolution, null, Map(trip));
+        var assignment = await db.TripAssignments.AsNoTracking().Include(x => x.Trip)
+            .SingleOrDefaultAsync(x => x.DriverId == driverId && x.EndedAt == null, ct);
+        if (assignment is not null) return new(Options.Enabled, Options.H3Resolution, null, Map(assignment.Trip, assignment));
         if (!Options.Enabled) return new(false, Options.H3Resolution, null, null);
         var notice = await inbox.ReadAsync(driverId, ct);
         if (notice is not null)
@@ -85,7 +85,8 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     {
         var result = await drivers.WithDriverLockAsync(driverId, async d => {
             var trip = await LockTripAsync(tripId, ct);
-            if (trip.DriverId == driverId) return Map(trip);
+            var accepted = trip.Assignments.SingleOrDefault(x => x.DriverId == driverId && (x.EndedAt == null || x.Status == TripAssignmentStatus.Completed));
+            if (accepted is not null) return Map(trip, accepted);
             if (trip.Status != DispatchTripStatus.Searching)
                 throw Conflict("TRIP_TAKEN", "Chuy?n kh?ng c?n kh? d?ng ho?c ?? c? t?i x? nh?n.");
             if (!Options.Enabled) throw new BusinessException("DISPATCH_DISABLED", "?i?u ph?i chuy?n ch?a ???c b?t.", 503);
@@ -97,8 +98,12 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 throw Conflict("DRIVER_UNAVAILABLE", "B?n ch?a ?? ?i?u ki?n nh?n chuy?n n?y. H?y ki?m tra GPS v? tr?ng th?i tr?c tuy?n.");
             if (automatic && !await db.DriverTripPreferences.AnyAsync(x => x.DriverId == driverId && x.AutoAcceptTrips, ct))
                 throw Conflict("AUTO_ACCEPT_DISABLED", "T? ??ng nh?n chuy?n ?? ???c t?t.");
-            trip.DriverId = driverId; trip.DriverSessionId = notice.SessionId; trip.AssignedAt = now; trip.Status = DispatchTripStatus.Assigned;
-            return Map(trip);
+            var assignment = new TripAssignment {TripId = trip.Id, DriverId = driverId, VehicleId = d.Vehicle!.Id,
+                DriverSessionId = notice.SessionId, AcceptanceType = automatic ? TripAcceptanceType.Automatic : TripAcceptanceType.Manual,
+                Status = TripAssignmentStatus.Accepted, AcceptedAt = now, UpdatedAt = now};
+            trip.Assignments.Add(assignment); db.TripAssignments.Add(assignment);
+            trip.Status = DispatchTripStatus.Assigned; trip.UpdatedAt = now;
+            return Map(trip, assignment);
         }, ct);
         await ClearNotificationsAsync(tripId, driverId, ct);
         return result;
@@ -108,7 +113,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     {
         await drivers.WithDriverLockAsync(driverId, async _ => {
             var trip = await LockTripAsync(tripId, ct);
-            if (trip.DriverId == driverId) throw Conflict("OFFER_ALREADY_ACCEPTED", "B?n ?? nh?n chuy?n n?y.");
+            if (trip.Assignments.Any(x => x.DriverId == driverId && x.EndedAt == null)) throw Conflict("OFFER_ALREADY_ACCEPTED", "Bạn đã nhận chuyến này.");
             var notice = await inbox.ReadAsync(driverId, ct);
             if (notice?.TripId == tripId)
             {
@@ -133,19 +138,33 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     {
         var result = await drivers.WithDriverLockAsync(driverId, async _ => {
             var trip = await LockTripAsync(tripId, ct);
-            if (trip.DriverId != driverId) throw Missing();
-            if (trip.Status == target) return (Response: Map(trip), SessionId: trip.DriverSessionId!.Value);
+            var assignment = trip.Assignments.Where(x => x.DriverId == driverId).OrderByDescending(x => x.AcceptedAt).FirstOrDefault();
+            if (assignment is null) throw Missing();
+            if (assignment.Status == TripAssignmentStatus.Cancelled && target == DispatchTripStatus.Cancelled)
+                return (Response: Map(trip, assignment, DispatchTripStatus.Cancelled), SessionId: assignment.DriverSessionId);
+            if (assignment.EndedAt is not null && !(target == DispatchTripStatus.Completed && assignment.Status == TripAssignmentStatus.Completed))
+                throw Conflict("TRIP_STATE_INVALID", "Lần nhận chuyến này đã kết thúc.");
+            if (Map(trip, assignment).Status == target) return (Response: Map(trip, assignment), SessionId: assignment.DriverSessionId);
             var valid = target switch {
                 DispatchTripStatus.Arrived => trip.Status == DispatchTripStatus.Assigned,
-                DispatchTripStatus.InProgress => trip.Status == DispatchTripStatus.Arrived,
+                DispatchTripStatus.InProgress => assignment.Status == TripAssignmentStatus.Arrived,
                 DispatchTripStatus.Completed => trip.Status == DispatchTripStatus.InProgress,
                 DispatchTripStatus.Cancelled => trip.Status is DispatchTripStatus.Assigned or DispatchTripStatus.Arrived,
                 _ => false
             };
             if (!valid) throw Conflict("TRIP_STATE_INVALID", "Trạng thái chuyến đi đã thay đổi. Vui lòng tải lại.");
-            trip.Status = target;
-            if (target == DispatchTripStatus.Completed) trip.CompletedAt = clock.GetUtcNow();
-            return (Response: Map(trip), SessionId: trip.DriverSessionId!.Value);
+            var now = clock.GetUtcNow(); assignment.UpdatedAt = now; trip.UpdatedAt = now;
+            if (target == DispatchTripStatus.Arrived) {assignment.Status = TripAssignmentStatus.Arrived; assignment.ArrivedAt = now;}
+            if (target == DispatchTripStatus.InProgress) {assignment.Status = TripAssignmentStatus.InProgress; assignment.StartedAt = now; trip.Status = target;}
+            if (target == DispatchTripStatus.Completed) {assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;}
+            if (target == DispatchTripStatus.Cancelled)
+            {
+                assignment.Status = TripAssignmentStatus.Cancelled; assignment.EndedAt = now;
+                assignment.CancelledBy = TripCancellationActor.Driver; assignment.CancellationReason = "Tài xế hủy nhận chuyến.";
+                trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
+                trip.SearchUntil = now.AddSeconds(Options.SearchLifetimeSeconds);
+            }
+            return (Response: Map(trip, assignment, target == DispatchTripStatus.Cancelled ? target : null), SessionId: assignment.DriverSessionId);
         }, ct);
         await NotifyAsync(driverId, ct);
         if (target is DispatchTripStatus.Completed or DispatchTripStatus.Cancelled)
@@ -159,6 +178,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     public async Task<bool> EligibleAsync(DriverAggregate d, DispatchTrip trip, CancellationToken ct)
     {
         if (!Ready(d, clock.GetUtcNow()) || d.Vehicle!.VehicleType != trip.VehicleType || await BusyAsync(d.Profile.Id, ct)) return false;
+        if (trip.Assignments.Any(x => x.DriverId == d.Profile.Id && x.Status == TripAssignmentStatus.Cancelled)) return false;
         var p = await db.DriverTripPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.DriverId == d.Profile.Id, ct);
         if ((trip.ScheduledPickupAt is not null && p?.AcceptScheduledTrips == false) ||
             (trip.Payment == DispatchPayment.Cash ? p?.AcceptCash == false : p?.AcceptOnlinePayment == false)) return false;
@@ -168,16 +188,22 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 .Contains(grid.Cell(location.Latitude, location.Longitude, Options.H3Resolution));
     }
     private Task<bool> BusyAsync(Guid driverId, CancellationToken ct) =>
-        db.DispatchTrips.AnyAsync(x => x.DriverId == driverId && (x.Status == DispatchTripStatus.Assigned || x.Status == DispatchTripStatus.Arrived || x.Status == DispatchTripStatus.InProgress), ct);
+        db.TripAssignments.AnyAsync(x => x.DriverId == driverId && x.EndedAt == null, ct);
     public async Task<DispatchTrip> LockTripAsync(Guid id, CancellationToken ct) =>
-        await db.DispatchTrips.FromSqlInterpolated($"SELECT * FROM \"DispatchTrips\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw Missing();
+        await db.DispatchTrips.FromSqlInterpolated($"SELECT * FROM \"DispatchTrips\" WHERE \"Id\" = {id} FOR UPDATE").Include(x => x.Assignments).SingleOrDefaultAsync(ct) ?? throw Missing();
     public async Task NotifyAsync(Guid driverId, CancellationToken ct)
     {
         try { await events.ChangedAsync(driverId, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Dispatch saved; notification deferred to polling."); }
     }
-    public static DispatchTripResponse Map(DispatchTrip t) => new(t.Id, t.Status, t.PickupLatitude, t.PickupLongitude, t.DestinationLatitude,
-        t.DestinationLongitude, t.PickupLabel, t.DestinationLabel, t.VehicleType, t.Payment, t.CreatedAt, t.ScheduledPickupAt, t.DriverId, t.CompletedAt);
+    public static DispatchTripResponse Map(DispatchTrip t, TripAssignment? assignment = null, DispatchTripStatus? status = null)
+    {
+        assignment ??= t.Assignments.SingleOrDefault(x => x.EndedAt == null) ?? t.Assignments.SingleOrDefault(x => x.Status == TripAssignmentStatus.Completed);
+        var wireStatus = status ?? (t.Status == DispatchTripStatus.Assigned && assignment?.Status == TripAssignmentStatus.Arrived ? DispatchTripStatus.Arrived : t.Status);
+        return new(t.Id, wireStatus, t.PickupLatitude, t.PickupLongitude, t.DestinationLatitude, t.DestinationLongitude,
+            t.PickupLabel, t.DestinationLabel, t.VehicleType, t.Payment, t.CreatedAt, t.ScheduledPickupAt, assignment?.DriverId,
+            t.Status == DispatchTripStatus.Completed ? t.EndedAt : null);
+    }
     public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip));
     private static BusinessException Conflict(string code, string message) => new(code, message, 409);
     public static BusinessException Missing() => new("DISPATCH_NOT_FOUND", "Không tìm thấy chuyến đi hoặc lời mời của bạn.", 404);

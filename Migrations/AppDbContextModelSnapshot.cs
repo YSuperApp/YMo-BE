@@ -22,17 +22,19 @@ namespace YMo_BE.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.HasSequence("DispatchTripCodeSequence");
+
             modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<DateTimeOffset?>("AssignedAt")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<string>("CancellationReason")
+                        .HasColumnType("text");
 
-                    b.Property<DateTimeOffset?>("CompletedAt")
-                        .HasColumnType("timestamp with time zone");
+                    b.Property<short?>("CancelledBy")
+                        .HasColumnType("smallint");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -49,8 +51,7 @@ namespace YMo_BE.Migrations
 
                     b.Property<string>("DestinationLabel")
                         .IsRequired()
-                        .HasMaxLength(180)
-                        .HasColumnType("character varying(180)");
+                        .HasColumnType("text");
 
                     b.Property<double>("DestinationLatitude")
                         .HasColumnType("double precision");
@@ -61,27 +62,29 @@ namespace YMo_BE.Migrations
                     b.Property<DateTimeOffset>("DispatchAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("DriverId")
-                        .HasColumnType("uuid");
+                    b.Property<int?>("DistanceMeters")
+                        .HasColumnType("integer");
 
-                    b.Property<Guid?>("DriverSessionId")
-                        .HasColumnType("uuid");
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("NextAttemptAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Payment")
-                        .HasColumnType("integer");
+                    b.Property<string>("PassengerNote")
+                        .HasColumnType("text");
 
                     b.Property<string>("PickupCell")
                         .IsRequired()
-                        .HasMaxLength(15)
-                        .HasColumnType("character varying(15)");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("PickupLabel")
                         .IsRequired()
-                        .HasMaxLength(180)
-                        .HasColumnType("character varying(180)");
+                        .HasColumnType("text");
 
                     b.Property<double>("PickupLatitude")
                         .HasColumnType("double precision");
@@ -98,37 +101,220 @@ namespace YMo_BE.Migrations
                     b.Property<DateTimeOffset>("SearchUntil")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<int>("Status")
-                        .HasColumnType("integer");
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint");
 
-                    b.Property<int>("VehicleType")
-                        .HasColumnType("integer");
+                    b.Property<string>("TripCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValueSql("'YMO-' || nextval('\"DispatchTripCodeSequence\"')::text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("VehicleType")
+                        .HasColumnType("smallint");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DriverId")
-                        .IsUnique()
-                        .HasDatabaseName("UX_DispatchTrips_ActiveDriver")
-                        .HasFilter("\"Status\" IN (1,2,3)");
+                    b.HasIndex("TripCode")
+                        .IsUnique();
 
-                    b.HasIndex("DriverId", "CompletedAt");
-
-                    b.HasIndex("DriverSessionId", "DriverId");
+                    b.HasIndex("PickupCell", "CreatedAt");
 
                     b.HasIndex("Status", "NextAttemptAt");
+
+                    b.HasIndex("CustomerIssuer", "CustomerSubject", "CreatedAt");
 
                     b.HasIndex("CustomerIssuer", "CustomerSubject", "RequestId")
                         .IsUnique();
 
                     b.ToTable("DispatchTrips", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DispatchTrips_Assignment", "(\"DriverId\" IS NULL) = (\"DriverSessionId\" IS NULL) AND (\"Status\" NOT IN (1,2,3,4) OR (\"DriverId\" IS NOT NULL AND \"AssignedAt\" IS NOT NULL)) AND (\"Status\" <> 4 OR \"CompletedAt\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_DispatchTrips_CancelledBy", "\"CancelledBy\" IS NULL OR \"CancelledBy\" BETWEEN 1 AND 4");
 
                             t.HasCheckConstraint("CK_DispatchTrips_Coordinates", "\"PickupLatitude\" BETWEEN -90 AND 90 AND \"PickupLongitude\" BETWEEN -180 AND 180 AND \"DestinationLatitude\" BETWEEN -90 AND 90 AND \"DestinationLongitude\" BETWEEN -180 AND 180");
 
-                            t.HasCheckConstraint("CK_DispatchTrips_Times", "\"SearchUntil\" > \"DispatchAt\" AND \"DispatchAt\" >= \"CreatedAt\" AND (\"CompletedAt\" IS NULL OR \"CompletedAt\" >= \"AssignedAt\")");
+                            t.HasCheckConstraint("CK_DispatchTrips_Distance", "(\"DistanceMeters\" IS NULL OR \"DistanceMeters\" >= 0) AND (\"DurationSeconds\" IS NULL OR \"DurationSeconds\" >= 0)");
 
-                            t.HasCheckConstraint("CK_DispatchTrips_Values", "\"Status\" BETWEEN 0 AND 6 AND \"VehicleType\" IN (1,2) AND \"Payment\" IN (0,1) AND length(\"PickupLabel\") > 0 AND length(\"DestinationLabel\") > 0 AND length(\"CustomerIssuer\") > 0 AND length(\"CustomerSubject\") > 0");
+                            t.HasCheckConstraint("CK_DispatchTrips_Times", "\"SearchUntil\" > \"DispatchAt\" AND \"DispatchAt\" >= \"CreatedAt\" AND \"UpdatedAt\" >= \"CreatedAt\" AND (\"EndedAt\" IS NULL OR \"EndedAt\" >= \"CreatedAt\")");
+
+                            t.HasCheckConstraint("CK_DispatchTrips_Values", "\"Status\" IN (0,1,3,4,5,6) AND \"VehicleType\" IN (1,2) AND length(\"PickupLabel\") > 0 AND length(\"DestinationLabel\") > 0 AND length(\"CustomerIssuer\") > 0 AND length(\"CustomerSubject\") > 0");
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Dispatch.FareRateTier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<int>("FromDistanceMeters")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("PricePerKm")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<int?>("ToDistanceMeters")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<short>("VehicleType")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VehicleType", "FromDistanceMeters")
+                        .IsUnique()
+                        .HasFilter("\"IsActive\"");
+
+                    b.ToTable("FareRateTiers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FareRateTiers_Bounds", "\"VehicleType\" IN (1,2) AND \"FromDistanceMeters\" >= 0 AND (\"ToDistanceMeters\" IS NULL OR \"ToDistanceMeters\" > \"FromDistanceMeters\") AND \"PricePerKm\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Dispatch.TripAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<short?>("AcceptanceType")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTimeOffset>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ArrivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancellationReason")
+                        .HasColumnType("text");
+
+                    b.Property<short?>("CancelledBy")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DriverSessionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_TripAssignments_ActiveDriver")
+                        .HasFilter("\"EndedAt\" IS NULL");
+
+                    b.HasIndex("DriverId", "AcceptedAt");
+
+                    b.HasIndex("DriverSessionId", "DriverId");
+
+                    b.HasIndex("DriverSessionId", "EndedAt");
+
+                    b.HasIndex("VehicleId", "DriverId");
+
+                    b.HasIndex(new[] { "TripId" }, "UX_TripAssignments_ActiveTrip")
+                        .IsUnique()
+                        .HasFilter("\"EndedAt\" IS NULL");
+
+                    b.HasIndex(new[] { "TripId" }, "UX_TripAssignments_CompletedTrip")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 3");
+
+                    b.ToTable("TripAssignments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TripAssignments_Status", "\"Status\" BETWEEN 0 AND 4 AND ((\"Status\" IN (0,1,2) AND \"EndedAt\" IS NULL) OR (\"Status\" IN (3,4) AND \"EndedAt\" IS NOT NULL))");
+
+                            t.HasCheckConstraint("CK_TripAssignments_Times", "\"UpdatedAt\" >= \"AcceptedAt\" AND (\"ArrivedAt\" IS NULL OR \"ArrivedAt\" >= \"AcceptedAt\") AND (\"StartedAt\" IS NULL OR \"StartedAt\" >= \"AcceptedAt\") AND (\"EndedAt\" IS NULL OR \"EndedAt\" >= \"AcceptedAt\")");
+
+                            t.HasCheckConstraint("CK_TripAssignments_Values", "(\"AcceptanceType\" IS NULL OR \"AcceptanceType\" IN (0,1)) AND (\"CancelledBy\" IS NULL OR \"CancelledBy\" BETWEEN 1 AND 4)");
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Dispatch.TripFare", b =>
+                {
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("CommissionAmount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<decimal?>("CommissionRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.Property<decimal?>("FareAmount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("PaymentMethod")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("PaymentStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0);
+
+                    b.Property<decimal?>("PlatformSubsidyAmount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<Guid?>("PromotionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TripId");
+
+                    b.ToTable("TripFare", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TripFare_Amounts", "(\"FareAmount\" IS NULL OR \"FareAmount\" >= 0) AND (\"PlatformSubsidyAmount\" IS NULL OR (\"PlatformSubsidyAmount\" >= 0 AND \"FareAmount\" IS NOT NULL AND \"PlatformSubsidyAmount\" <= \"FareAmount\")) AND (\"CommissionRate\" IS NULL OR \"CommissionRate\" BETWEEN 0 AND 100) AND (\"CommissionAmount\" IS NULL OR (\"CommissionAmount\" >= 0 AND \"FareAmount\" IS NOT NULL AND \"CommissionAmount\" <= \"FareAmount\"))");
+
+                            t.HasCheckConstraint("CK_TripFare_Payment", "\"PaymentMethod\" IN (0,1) AND \"PaymentStatus\" BETWEEN 0 AND 3 AND (\"PaymentStatus\" <> 1 OR \"PaidAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_TripFare_Settlement", "\"SettledAt\" IS NULL OR (\"PaymentStatus\" = 1 AND \"PaidAt\" IS NOT NULL AND \"FareAmount\" IS NOT NULL AND \"PlatformSubsidyAmount\" IS NOT NULL AND \"CommissionRate\" IS NOT NULL AND \"CommissionAmount\" IS NOT NULL AND \"SettledAt\" >= \"PaidAt\")");
                         });
                 });
 
@@ -455,8 +641,6 @@ namespace YMo_BE.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("Id", "DriverId");
-
                     b.HasIndex("DriverId")
                         .IsUnique();
 
@@ -650,18 +834,43 @@ namespace YMo_BE.Migrations
                         });
                 });
 
-            modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
+            modelBuilder.Entity("YMo_BE.Dispatch.TripAssignment", b =>
                 {
                     b.HasOne("YMo_BE.Entities.DriverProfile", null)
                         .WithMany()
                         .HasForeignKey("DriverId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", "Trip")
+                        .WithMany("Assignments")
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("YMo_BE.Entities.DriverSession", null)
                         .WithMany()
                         .HasForeignKey("DriverSessionId", "DriverId")
                         .HasPrincipalKey("Id", "DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Entities.DriverVehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId", "DriverId")
+                        .HasPrincipalKey("Id", "DriverId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Trip");
+                });
+
+            modelBuilder.Entity("YMo_BE.Dispatch.TripFare", b =>
+                {
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithOne("Fare")
+                        .HasForeignKey("YMo_BE.Dispatch.TripFare", "TripId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverBank", b =>
@@ -769,6 +978,13 @@ namespace YMo_BE.Migrations
                         .HasPrincipalKey("Id", "DriverId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
+                {
+                    b.Navigation("Assignments");
+
+                    b.Navigation("Fare");
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverAccount", b =>

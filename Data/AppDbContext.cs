@@ -17,10 +17,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DriverWalletTransaction> DriverWalletTransactions => Set<DriverWalletTransaction>();
     public DbSet<DriverWithdrawal> DriverWithdrawals => Set<DriverWithdrawal>();
     public DbSet<DispatchTrip> DispatchTrips => Set<DispatchTrip>();
+    public DbSet<TripAssignment> TripAssignments => Set<TripAssignment>();
+    public DbSet<TripFare> TripFares => Set<TripFare>();
+    public DbSet<FareRateTier> FareRateTiers => Set<FareRateTier>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.HasSequence<long>("DispatchTripCodeSequence");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
 }
