@@ -28,6 +28,7 @@ public sealed class DriverAuthService(AppDbContext db, TimeProvider clock, IOpti
         account.Profile = profile;
         db.DriverAccounts.Add(account);
         db.DriverTripPreferences.Add(new() { DriverId = profile.Id });
+        db.DriverWallets.Add(new() { DriverId = profile.Id });
         await db.SaveChangesAsync(ct);
         return Token(profile);
     }
