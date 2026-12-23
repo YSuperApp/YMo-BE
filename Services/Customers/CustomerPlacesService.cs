@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 using YMo_BE.DTOs.Customers;
 using YMo_BE.Helpers;
 namespace YMo_BE.Services.Customers;
-public sealed class CustomerPlacesService(HttpClient http, IOptions<CustomerPlacesOptions> settings, CustomerPlacesBudget budget)
+public sealed class CustomerPlacesService(HttpClient http, IOptions<CustomerPlacesOptions> settings, CustomerPlacesBudget budget, ILogger<CustomerPlacesService>? logger = null)
 {
     public async Task<PlaceSuggestionsResponse> SearchAsync(PlaceSearchInput input, CancellationToken ct)
     {
@@ -55,8 +55,8 @@ public sealed class CustomerPlacesService(HttpClient http, IOptions<CustomerPlac
         try {
             var root = json.RootElement; var status = Text(root, "status", 64);
             if (status == "ZERO_RESULTS") return new(null);
-            if (status == "OVER_QUERY_LIMIT") throw Limited();
-            if (status != "OK") throw Unavailable();
+            if (status == "OVER_QUERY_LIMIT") { LogFailure("reverse", "PROVIDER_RATE_LIMIT", 200); throw Limited(); }
+            if (status != "OK") { LogFailure("reverse", CustomerPlacesDiagnostics.Category(root), 200); throw Unavailable(); }
             var first = root.GetProperty("results").EnumerateArray().FirstOrDefault();
             if (first.ValueKind != JsonValueKind.Object) throw Unavailable();
             return new(new(Text(first, "place_id", 512), Text(first, "formatted_address", 1000), input.Latitude, input.Longitude));
@@ -71,22 +71,33 @@ public sealed class CustomerPlacesService(HttpClient http, IOptions<CustomerPlac
         var providerToken = deadline.Token;
         try {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, providerToken);
-            if (response.StatusCode == HttpStatusCode.TooManyRequests) throw Limited();
-            if (!response.IsSuccessStatusCode) throw Unavailable();
-            if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase)) throw Unavailable();
-            if (response.Content.Headers.ContentLength > 131072) throw Unavailable();
-            using var stream = await response.Content.ReadAsStreamAsync(providerToken);
-            using var buffer = new MemoryStream(); var chunk = new byte[8192];
-            int length; while ((length = await stream.ReadAsync(chunk, providerToken)) > 0) {
-                if (buffer.Length + length > 131072) throw Unavailable();
-                await buffer.WriteAsync(chunk.AsMemory(0, length), providerToken);
+            var operation = request.RequestUri?.Host == "maps.googleapis.com" ? "reverse" : request.Method == HttpMethod.Post ? "autocomplete" : "details";
+            if (response.StatusCode == HttpStatusCode.TooManyRequests) { LogFailure(operation, "PROVIDER_RATE_LIMIT", 429); throw Limited(); }
+            JsonDocument json;
+            try { json = await ReadJsonAsync(response.Content, providerToken); }
+            catch (BusinessException) { LogFailure(operation, "INVALID_RESPONSE", (int)response.StatusCode); throw; }
+            if (!response.IsSuccessStatusCode || json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.TryGetProperty("error", out _)) {
+                LogFailure(operation, CustomerPlacesDiagnostics.Category(json.RootElement), (int)response.StatusCode);
+                json.Dispose(); throw Unavailable();
             }
-            var json = JsonDocument.Parse(buffer.ToArray());
-            if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.TryGetProperty("error", out _)) { json.Dispose(); throw Unavailable(); }
             return json;
-        } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unavailable(); }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException) { throw Unavailable(); }
+        } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { LogFailure("transport", "TIMEOUT", null); throw Unavailable(); }
+        catch (JsonException) { LogFailure("transport", "INVALID_JSON", null); throw Unavailable(); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException) { LogFailure("transport", "NETWORK_ERROR", null); throw Unavailable(); }
     }
+    private static async Task<JsonDocument> ReadJsonAsync(HttpContent content, CancellationToken ct)
+    {
+        if (!string.Equals(content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) || content.Headers.ContentLength > 131072) throw Unavailable();
+        using var stream = await content.ReadAsStreamAsync(ct);
+        using var buffer = new MemoryStream(); var chunk = new byte[8192];
+        int length; while ((length = await stream.ReadAsync(chunk, ct)) > 0) {
+            if (buffer.Length + length > 131072) throw Unavailable();
+            await buffer.WriteAsync(chunk.AsMemory(0, length), ct);
+        }
+        return JsonDocument.Parse(buffer.ToArray());
+    }
+    private void LogFailure(string operation, string category, int? status) =>
+        logger?.LogWarning("CustomerPlaces provider failure Operation={Operation} Category={Category} HttpStatus={HttpStatus}", operation, category, status);
     private void RequireEnabled() { if (!settings.Value.Enabled || string.IsNullOrWhiteSpace(settings.Value.ApiKey)) throw Unavailable(); }
     public static bool CoordinatesValid(double lat, double lng) => double.IsFinite(lat) && double.IsFinite(lng) && lat is >= -90 and <= 90 && lng is >= -180 and <= 180;
     private static string Text(JsonElement element, string name, int max) {
