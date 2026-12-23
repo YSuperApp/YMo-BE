@@ -76,6 +76,7 @@ builder.Services.AddSingleton<RedisDriverPresenceStore>();
 builder.Services.AddSingleton<IDriverPresenceStore>(sp => sp.GetRequiredService<RedisDriverPresenceStore>());
 builder.Services.AddSingleton<IDriverTripInbox, RedisDriverTripInbox>();
 builder.Services.AddScoped<DriverDispatchService>();
+builder.Services.AddScoped<DispatchDemandService>();
 builder.Services.AddScoped<DispatchBookingService>();
 builder.Services.AddScoped<DispatchMatcher>();
 builder.Services.AddScoped<IDispatchEvents, SignalRDispatchEvents>();
