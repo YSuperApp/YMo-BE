@@ -46,7 +46,7 @@ Các thư mục rỗng có `.gitkeep` để được lưu trong Git. Các file m
 
 Đã triển khai nghiệp vụ tài xế với đúng 5 bảng ứng dụng: `DriverAccounts`, `DriverProfiles`, `DriverVehicles`, `DriverDocuments`, `DriverSessions`. Bảng `__EFMigrationsHistory` phục vụ EF Core.
 
-Có đăng ký/đăng nhập JWT riêng, hồ sơ nháp, gửi xét duyệt, admin duyệt từng giấy tờ, quản lý phiên nhận chuyến, heartbeat/SignalR và thống kê theo giờ Việt Nam. Xem [tài liệu bàn giao](docs/handoffs/driver-domain.md) và [đặc tả](docs/specs/driver-domain.md).
+Có đăng ký/đăng nhập JWT riêng, hồ sơ nháp, gửi xét duyệt, admin duyệt từng giấy tờ, quản lý phiên nhận chuyến, heartbeat/SignalR và thống kê theo giờ Việt Nam. Phiên nhận chuyến duy trì cho đến khi tài xế chủ động tắt hoặc bị quản trị viên đình chỉ; mất heartbeat không tự chốt phiên. Điều phối vẫn yêu cầu GPS cập nhật. Xem [thay đổi thời hạn phiên](docs/handoffs/persistent-driver-availability.md), [tài liệu bàn giao](docs/handoffs/driver-domain.md) và [đặc tả](docs/specs/driver-domain.md).
 
 ## Lệnh chạy
 

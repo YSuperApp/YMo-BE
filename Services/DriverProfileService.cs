@@ -182,8 +182,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
         if (d.OpenSession is { } session)
         {
             session.Status = SessionStatus.Closing;
-            var cutoff = (connections.LastSeen(session.Id) ?? session.StartedAt).AddSeconds(options.Value.HeartbeatTimeoutSeconds);
-            connections.Closing(session.Id, new(SessionStatus.Terminated, clock.GetUtcNow() < cutoff ? clock.GetUtcNow() : cutoff));
+            connections.Closing(session.Id, new(SessionStatus.Terminated, clock.GetUtcNow()));
         }
     }
     private static void Editable(DriverAggregate d)
