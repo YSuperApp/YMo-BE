@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using YMo_BE.Helpers;
 
 namespace YMo_BE.Dispatch;
 
@@ -19,6 +20,7 @@ public sealed class DispatchWorker(IServiceScopeFactory scopes, IOptions<Dispatc
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (BusinessException ex) { logger.LogWarning("Dispatch cycle deferred: Code={Code} HttpStatus={HttpStatus}", ex.Code, ex.StatusCode); delay = 15; }
             catch (Exception) { logger.LogWarning("Dispatch cycle deferred; dependencies are unavailable."); delay = 15; }
             try { await Task.Delay(TimeSpan.FromSeconds(delay), stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
