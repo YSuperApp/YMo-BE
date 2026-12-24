@@ -146,7 +146,7 @@ public sealed class CustomerDispatchFlowTests(PostgresFixture postgres) : IClass
             return (d.Profile.Id,s.SessionId);
         }
         private DriverDispatchService Service(AppDbContext db)=>new(db,new DriverRepository(db),Presence,inbox,grid,Clock,Options,
-            Microsoft.Extensions.Options.Options.Create(sessions.Settings),sessions.Connections,new(Microsoft.Extensions.Options.Options.Create(sessions.Settings)),events,
+            sessions.Connections,new(Microsoft.Extensions.Options.Options.Create(sessions.Settings)),events,
             sessions.Service(db),NullLogger<DriverDispatchService>.Instance);
         public async Task<T> Driver<T>(Func<DriverDispatchService,Task<T>> f){await using var db=pg.Context();return await f(Service(db));}
         public async Task<T> Customer<T>(Func<CustomerBookingService,Task<T>> f){await using var db=pg.Context();return await f(new(db,tokens,grid,Options,Clock,

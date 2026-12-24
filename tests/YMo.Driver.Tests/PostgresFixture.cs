@@ -65,7 +65,7 @@ internal sealed class SessionHarness(PostgresFixture postgres)
     public IDriverFaceVerifier? FaceOverride { get; set; }
     public IDriverTripGateway? TripOverride { get; set; }
     public DriverSessionService Service(AppDbContext db) => new(new DriverRepository(db), new(Options.Create(Settings)), Verification,
-        FaceOverride ?? Faces, TripOverride ?? Trips, Connections, new TestEvents(), Clock, Options.Create(Settings), NullLogger<DriverSessionService>.Instance);
+        FaceOverride ?? Faces, TripOverride ?? Trips, Connections, new TestEvents(), Clock, NullLogger<DriverSessionService>.Instance);
     public DriverProfileService Profiles(AppDbContext db) => new(new DriverRepository(db), new(Options.Create(Settings)), Service(db), Connections, Clock, Options.Create(Settings));
     public async Task<T> Run<T>(Func<DriverSessionService, Task<T>> action)
     {

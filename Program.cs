@@ -33,7 +33,7 @@ builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection));
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("postgres");
 builder.Services.Configure<DriverJwtOptions>(builder.Configuration.GetSection("DriverJwt"));
 builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSessions")
-    .Validate(o => o.HeartbeatTimeoutSeconds is >= 10 and <= 86400 && o.SweepIntervalSeconds is >= 1 and <= 300 &&
+    .Validate(o => o.SweepIntervalSeconds is >= 1 and <= 300 &&
         o.VerificationLifetimeSeconds is >= 10 and <= 600 && !string.IsNullOrWhiteSpace(o.ContractVersion), "Cấu hình DriverSessions không hợp lệ.").ValidateOnStart();
 builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.AddCustomerAuthentication(builder.Configuration);

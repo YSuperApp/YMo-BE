@@ -17,7 +17,7 @@ public sealed class DriverSessionHub(IDriverSessionService sessions) : Hub
         await Groups.AddToGroupAsync(Context.ConnectionId, Group(Context.User!.DriverId()), Context.ConnectionAborted);
         await base.OnConnectedAsync();
     }
-    // Application heartbeat every 20–30s; transport pings do not renew session eligibility.
+    // Application heartbeat tracks connectivity; it never expires driver availability.
     public async Task Heartbeat()
     {
         try { await sessions.HeartbeatAsync(Context.User!.DriverId(), Context.ConnectionAborted); }

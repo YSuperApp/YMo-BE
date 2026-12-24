@@ -52,3 +52,7 @@ examples/
 !/docs/handoffs/
 /docs/handoffs/*
 !/docs/handoffs/driver-notifications.md
+!/tests/YMo.Driver.Tests/PersistentDriverSessionTests.cs
+!/tests/YMo.Driver.Tests/DriverSessionTests.cs
+!/docs/specs/persistent-driver-availability.md
+!/docs/handoffs/persistent-driver-availability.md

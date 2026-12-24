@@ -9,15 +9,15 @@ using YMo_BE.Services;
 namespace YMo_BE.Dispatch;
 
 public sealed class DriverDispatchService(AppDbContext db, IDriverRepository drivers, IDriverPresenceStore presence, IDriverTripInbox inbox,
-    DispatchGrid grid, TimeProvider clock, IOptions<DispatchOptions> settings, IOptions<DriverSessionOptions> sessionSettings,
+    DispatchGrid grid, TimeProvider clock, IOptions<DispatchOptions> settings,
     IDriverConnectionTracker connections, DriverEligibilityPolicy policy, IDispatchEvents events,
     IDriverSessionService sessions, ILogger<DriverDispatchService> logger)
 {
     private DispatchOptions Options => settings.Value;
     public static bool Active(DispatchTripStatus status) => status is DispatchTripStatus.Assigned or DispatchTripStatus.Arrived or DispatchTripStatus.InProgress;
     public bool Ready(DriverAggregate d, DateTimeOffset now) => d.Profile.IsOnline && d.Profile.Status == DriverStatus.Active &&
-        d.Vehicle?.Status == VehicleStatus.Approved && d.OpenSession is { Status: SessionStatus.Active, EndedAt: null } s &&
-        now < (connections.LastSeen(s.Id) ?? s.StartedAt).AddSeconds(sessionSettings.Value.HeartbeatTimeoutSeconds) && policy.ForActivation(d, now).Count == 0;
+        d.Vehicle?.Status == VehicleStatus.Approved && d.OpenSession is { Status: SessionStatus.Active, EndedAt: null } &&
+        policy.ForActivation(d, now).Count == 0;
 
     public Task<bool> LocationAsync(Guid driverId, DriverLocationInput input, CancellationToken ct)
     {
