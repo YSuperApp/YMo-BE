@@ -52,25 +52,31 @@ public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, T
         DriverDispatchService.Map(await db.DispatchTrips.AsNoTracking().Include(x => x.Assignments).SingleOrDefaultAsync(x => x.Id == id &&
             x.CustomerIssuer == owner.Issuer && x.CustomerSubject == owner.Subject, ct) ?? throw DriverDispatchService.Missing());
 
-    public async Task<DispatchTripResponse> CancelAsync(CustomerIdentity owner, Guid id, CancellationToken ct)
+    public async Task<DispatchTripResponse> CancelAsync(CustomerIdentity owner, Guid id, CancellationToken ct, bool quoteBoundOnly = false)
     {
         db.ChangeTracker.Clear(); await using var tx = await db.Database.BeginTransactionAsync(ct);
         var trip = await db.DispatchTrips.FromSqlInterpolated($"SELECT * FROM \"DispatchTrips\" WHERE \"Id\" = {id} FOR UPDATE").Include(x => x.Assignments).SingleOrDefaultAsync(ct)
             ?? throw DriverDispatchService.Missing();
-        if (trip.CustomerIssuer != owner.Issuer || trip.CustomerSubject != owner.Subject) throw DriverDispatchService.Missing();
-        if (trip.Status == DispatchTripStatus.InProgress || trip.Status == DispatchTripStatus.Completed)
+        if (trip.CustomerIssuer != owner.Issuer || trip.CustomerSubject != owner.Subject ||
+            (quoteBoundOnly && trip.BookingQuoteNonce is null)) throw DriverDispatchService.Missing();
+        if (trip.Status == DispatchTripStatus.InProgress || trip.Status == DispatchTripStatus.Completed ||
+            (quoteBoundOnly && trip.Status == DispatchTripStatus.Unmatched))
             throw new BusinessException("TRIP_CANNOT_CANCEL", "Chuyến đã bắt đầu hoặc hoàn tất nên không thể hủy tại đây.", 409);
         var now = clock.GetUtcNow();
+        var wasPendingDispatch = trip.Status == DispatchTripStatus.PendingDispatch;
         var assignment = trip.Assignments.SingleOrDefault(x => x.EndedAt == null);
         if (trip.Status != DispatchTripStatus.Cancelled)
         {
             trip.Status = DispatchTripStatus.Cancelled; trip.CancelledBy = TripCancellationActor.Customer;
             trip.CancellationReason = "Khách hàng hủy chuyến."; trip.EndedAt = now; trip.UpdatedAt = now;
+            CustomerBookingVersion.Advance(trip);
             if (assignment is not null) { assignment.Status = TripAssignmentStatus.Cancelled; assignment.CancelledBy = TripCancellationActor.Customer;
                 assignment.CancellationReason = trip.CancellationReason; assignment.EndedAt = now; assignment.UpdatedAt = now; }
             if (trip.Fare is {PaymentStatus: TripPaymentStatus.Pending} fare) fare.PaymentStatus = TripPaymentStatus.Cancelled;
         }
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        // PendingDispatch has never sent an offer. No Redis dependency in Phase06/off mode.
+        if (wasPendingDispatch) return DriverDispatchService.Map(trip);
         IReadOnlyList<Guid> recipients = [];
         try { recipients = await inbox.ClearTripAsync(id, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { /* DB status prevents stale acceptance; cache TTL cleans up. */ }

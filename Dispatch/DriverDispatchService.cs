@@ -103,6 +103,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 Status = TripAssignmentStatus.Accepted, AcceptedAt = now, UpdatedAt = now};
             trip.Assignments.Add(assignment); db.TripAssignments.Add(assignment);
             trip.Status = DispatchTripStatus.Assigned; trip.UpdatedAt = now;
+            CustomerBookingVersion.Advance(trip);
             return Map(trip, assignment);
         }, ct);
         await ClearNotificationsAsync(tripId, driverId, ct);
@@ -154,6 +155,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             };
             if (!valid) throw Conflict("TRIP_STATE_INVALID", "Trạng thái chuyến đi đã thay đổi. Vui lòng tải lại.");
             var now = clock.GetUtcNow(); assignment.UpdatedAt = now; trip.UpdatedAt = now;
+            CustomerBookingVersion.Advance(trip);
             if (target == DispatchTripStatus.Arrived) {assignment.Status = TripAssignmentStatus.Arrived; assignment.ArrivedAt = now;}
             if (target == DispatchTripStatus.InProgress) {assignment.Status = TripAssignmentStatus.InProgress; assignment.StartedAt = now; trip.Status = target;}
             if (target == DispatchTripStatus.Completed) {assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;}
