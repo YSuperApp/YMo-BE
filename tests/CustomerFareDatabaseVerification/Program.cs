@@ -20,7 +20,8 @@ if(args.Contains("--write-script")) {
 }
 // The caller must start an isolated empty PostgreSQL-compatible test server, never a real DB.
 Check(!(await db.Database.GetAppliedMigrationsAsync()).Any(),"Empty fixture only");
-await migrator.MigrateAsync(previous);
+await migrator.MigrateAsync(CustomerFareInitialization.Migration);
+Check(await CustomerBookingInitialization.MigrateAsync(db,default)=="ready","Apply known booking migration");
 Check(await CustomerFareInitialization.InitializeAsync(db,default)=="insert","Migrate and insert nine rows");
 Check(await CustomerFareInitialization.InitializeAsync(db,default)=="already-configured","Second run idempotent");
 var active=await db.FareRateTiers.AsNoTracking().Where(x=>x.IsActive).ToListAsync();
