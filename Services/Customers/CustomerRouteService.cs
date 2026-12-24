@@ -65,8 +65,10 @@ public sealed class CustomerRouteService(HttpClient http, IOptions<CustomerPlace
             var polyline = route.GetProperty("polyline").GetProperty("encodedPolyline").GetString();
             if (meters is <= 0 or > 10000000 || text is null || text.Length is < 2 or > 24 ||
                 !text.EndsWith('s') || !double.TryParse(text[..^1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) ||
-                !double.IsFinite(seconds) || seconds is <= 0 or > 604800 || !ValidPolyline(polyline)) throw Unavailable();
-            return new(new(input.TravelMode, meters, (int)Math.Ceiling(seconds), polyline!));
+                !double.IsFinite(seconds) || seconds is <= 0 or > 604800 || !TryPolylineEndpoints(polyline, out var first, out var last)) throw Unavailable();
+            return new(new(input.TravelMode, meters, (int)Math.Ceiling(seconds), polyline!,
+                origin.Latitude is double a ? new(a, origin.Longitude!.Value) : first,
+                destination.Latitude is double b ? new(b, destination.Longitude!.Value) : last));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unavailable(); }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException) { throw Unavailable(); }
@@ -85,8 +87,9 @@ public sealed class CustomerRouteService(HttpClient http, IOptions<CustomerPlace
         ? new { address } : new { location = new { latLng = new { latitude = waypoint.Latitude!.Value, longitude = waypoint.Longitude!.Value } } };
 
     // Validate the bounded precision-5 encoded path independently of the browser.
-    private static bool ValidPolyline(string? value)
+    private static bool TryPolylineEndpoints(string? value, out CustomerRoutePoint? first, out CustomerRoutePoint? last)
     {
+        first=null; last=null;
         if (value is null || value.Length is < 4 or > 100000) return false;
         int i = 0, points = 0; long lat = 0, lng = 0;
         bool Read(out long delta) {
@@ -104,6 +107,8 @@ public sealed class CustomerRouteService(HttpClient http, IOptions<CustomerPlace
             if (!Read(out var a) || !Read(out var b)) return false;
             lat += a; lng += b;
             if (Math.Abs(lat) > 9000000 || Math.Abs(lng) > 18000000 || ++points > 20000) return false;
+            if(points==1) first=new(lat/100000d,lng/100000d);
+            last=new(lat/100000d,lng/100000d);
         }
         return points >= 2;
     }

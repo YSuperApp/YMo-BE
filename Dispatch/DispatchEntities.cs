@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace YMo_BE.Dispatch;
 
-public enum DispatchTripStatus { Searching, Assigned, Arrived, InProgress, Completed, Cancelled, Unmatched }
+public enum DispatchTripStatus { Searching, Assigned, Arrived, InProgress, Completed, Cancelled, Unmatched, PendingDispatch }
 public enum DispatchPayment { Cash, Online }
 public enum TripAcceptanceType { Manual = 0, Automatic = 1 }
 public enum TripAssignmentStatus { Accepted = 0, Arrived = 1, InProgress = 2, Completed = 3, Cancelled = 4 }
@@ -25,6 +25,12 @@ public sealed class DispatchTrip
     public string DestinationLabel { get; set; } = "";
     public string PickupCell { get; set; } = "";
     public VehicleType VehicleType { get; set; }
+    // Customer booking metadata. Null on legacy trips; never references DriverSession.
+    public int? SeatCount { get; set; }
+    public Guid? BookingQuoteNonce { get; set; }
+    public string? BookingRequestHash { get; set; }
+    public string? BookingTariffVersion { get; set; }
+    public int BookingVersion { get; set; }
     public int? DistanceMeters { get; set; }
     public int? DurationSeconds { get; set; }
     public string? PassengerNote { get; set; }

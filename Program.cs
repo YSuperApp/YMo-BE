@@ -38,6 +38,7 @@ builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSes
 builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddCustomerPlaces(builder.Configuration);
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
 builder.Services.AddSingleton(TimeProvider.System);
 var storageProvider = builder.Configuration["FileStorage:Provider"] ?? "Local";
 if (!storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase) && !storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase))
@@ -142,6 +143,7 @@ if (seedDriverDemo)
     return;
 }
 await YMo_BE.Services.Customers.CustomerFareInitialization.RunIfEnabledAsync(app);
+await YMo_BE.Services.Customers.CustomerBookingInitialization.RunIfEnabledAsync(app);
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();
