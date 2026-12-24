@@ -7,6 +7,36 @@ namespace YMo.Driver.Tests;
 
 public sealed class TripSchemaTests
 {
+    [Fact]
+    public void Offer_includes_net_income_and_keeps_pickup_metrics_separate()
+    {
+        var trip = new DispatchTrip {
+            Id = Guid.NewGuid(), DistanceMeters = 8500, DurationSeconds = 1320, PassengerNote = "Meet at gate",
+            Fare = new TripFare { FareAmount = 60000, CommissionAmount = 12000, PlatformSubsidyAmount = 5000 }
+        };
+        var notice = new DriverTripNotice(Guid.NewGuid(), trip.Id, Guid.NewGuid(), DateTimeOffset.UtcNow.AddSeconds(20), 240, 1200);
+        var offer = DriverDispatchService.Map(notice, trip);
+        Assert.Equal(48000m, offer.DriverIncomeAmount);
+        Assert.Equal(1200, offer.PickupDistanceMeters);
+        Assert.Equal(8500, offer.DistanceMeters);
+        Assert.Equal(1320, offer.DurationSeconds);
+        Assert.Equal(trip.PassengerNote, offer.PassengerNote);
+        Assert.Equal(notice.ExpiresAt, offer.ExpiresAt);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(60000, null)]
+    [InlineData(null, 12000)]
+    [InlineData(0, 0)]
+    public void Offer_never_invents_missing_income(int? fare, int? commission)
+    {
+        var trip = new DispatchTrip {Fare = new TripFare {FareAmount = fare, CommissionAmount = commission}};
+        var notice = new DriverTripNotice(Guid.NewGuid(), trip.Id, Guid.NewGuid(), DateTimeOffset.UtcNow.AddSeconds(20), 240, 1200);
+        Assert.Equal(fare.HasValue && commission.HasValue ? (decimal?)(fare.Value - commission.Value) : null,
+            DriverDispatchService.Map(notice, trip).DriverIncomeAmount);
+    }
+
     private static AppDbContext Context() => new(new DbContextOptionsBuilder<AppDbContext>()
         .UseNpgsql("Host=127.0.0.1;Database=trip_schema_only;Username=unused").Options);
 

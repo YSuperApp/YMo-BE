@@ -205,7 +205,9 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             t.PickupLabel, t.DestinationLabel, t.VehicleType, t.Payment, t.CreatedAt, t.ScheduledPickupAt, assignment?.DriverId,
             t.Status == DispatchTripStatus.Completed ? t.EndedAt : null);
     }
-    public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip));
+    public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip),
+        trip.Fare?.FareAmount is decimal fare && trip.Fare.CommissionAmount is decimal commission ? fare - commission : null,
+        trip.DistanceMeters, trip.DurationSeconds, trip.PassengerNote);
     private static BusinessException Conflict(string code, string message) => new(code, message, 409);
     public static BusinessException Missing() => new("DISPATCH_NOT_FOUND", "Không tìm thấy chuyến đi hoặc lời mời của bạn.", 404);
 }
