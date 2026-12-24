@@ -5,7 +5,7 @@ The driver app uses a native map with real GPS and H3 polygons. Redis stores sho
 ## Google configuration
 
 1. In your Google Cloud project enable **Maps SDK for Android** and **Routes API**, and configure billing as required by Google. Create separate keys for the native SDK and backend Routes service.
-2. Restrict the Android key to `com.quyentrinh.YMoDriver` and the appropriate development/release signing certificate fingerprint. To view the development signing report, run `./gradlew signingReport` from `YMo-Driver/android` (`.\gradlew.bat signingReport` in PowerShell). Restrict the key to Maps SDK for Android.
+2. Restrict the Android key to `com.YMoDriver` and the appropriate development/release signing certificate fingerprint. To view the development signing report, run `./gradlew signingReport` from `YMo-Driver/android` (`.\gradlew.bat signingReport` in PowerShell). Restrict the key to Maps SDK for Android.
 3. Put the Android key in **YMo-Driver/.env**:
 
    ```dotenv
@@ -50,7 +50,7 @@ The migrations add `DispatchTrips`, supporting indexes/checks, and a session own
 After editing native map keys or installing native dependencies, rebuild the application; a JavaScript refresh cannot update a native Android manifest:
 
 ```sh
-npx expo prebuild --platform android --no-install
+npx expo prebuild --platform android --no-install --no-clean
 npx expo run:android
 ```
 

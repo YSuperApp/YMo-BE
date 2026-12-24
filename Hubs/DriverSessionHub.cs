@@ -4,6 +4,7 @@ using YMo_BE.DTOs;
 using YMo_BE.Helpers;
 using YMo_BE.Interfaces;
 using YMo_BE.Dispatch;
+using YMo_BE.Services;
 
 namespace YMo_BE.Hubs;
 
@@ -34,4 +35,10 @@ public sealed class SignalRDispatchEvents(IHubContext<DriverSessionHub> hub) : I
 {
     public Task ChangedAsync(Guid driverId, CancellationToken ct) =>
         hub.Clients.Group(DriverSessionHub.Group(driverId)).SendAsync("DispatchChanged", ct);
+}
+
+public sealed class SignalRDriverNotificationEvents(IHubContext<DriverSessionHub> hub) : IDriverNotificationEvents
+{
+    public Task ChangedAsync(Guid driverId, CancellationToken ct) =>
+        hub.Clients.Group(DriverSessionHub.Group(driverId)).SendAsync("NotificationsChanged", ct);
 }

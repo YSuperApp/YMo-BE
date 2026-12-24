@@ -137,7 +137,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
 
     public async Task<DispatchTripResponse> TransitionAsync(Guid driverId, Guid tripId, DispatchTripStatus target, CancellationToken ct)
     {
-        var result = await drivers.WithDriverLockAsync(driverId, async _ => {
+        var result = await drivers.WithDriverLockAsync(driverId, async driver => {
             var trip = await LockTripAsync(tripId, ct);
             var assignment = trip.Assignments.Where(x => x.DriverId == driverId).OrderByDescending(x => x.AcceptedAt).FirstOrDefault();
             if (assignment is null) throw Missing();
@@ -166,6 +166,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
                 trip.SearchUntil = now.AddSeconds(Options.SearchLifetimeSeconds);
             }
+            YMo_BE.Services.DriverNotificationFactory.TripChanged(db, driver.Profile.AccountId, assignment, now);
             return (Response: Map(trip, assignment, target == DispatchTripStatus.Cancelled ? target : null), SessionId: assignment.DriverSessionId);
         }, ct);
         await NotifyAsync(driverId, ct);
@@ -206,7 +207,9 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             t.PickupLabel, t.DestinationLabel, t.VehicleType, t.Payment, t.CreatedAt, t.ScheduledPickupAt, assignment?.DriverId,
             t.Status == DispatchTripStatus.Completed ? t.EndedAt : null);
     }
-    public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip));
+    public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip),
+        trip.Fare?.FareAmount is decimal fare && trip.Fare.CommissionAmount is decimal commission ? fare - commission : null,
+        trip.DistanceMeters, trip.DurationSeconds, trip.PassengerNote);
     private static BusinessException Conflict(string code, string message) => new(code, message, 409);
     public static BusinessException Missing() => new("DISPATCH_NOT_FOUND", "Không tìm thấy chuyến đi hoặc lời mời của bạn.", 404);
 }
