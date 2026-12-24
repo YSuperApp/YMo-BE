@@ -44,7 +44,11 @@ builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddDbContext<AppDbContext>(o=>o.UseNpgsql(connection));
 builder.Services.AddCustomerPlaces(builder.Configuration);
 builder.Services.AddScoped<CustomerBookingService>();
-builder.Services.AddSingleton<DispatchGrid>();builder.Services.Configure<DispatchOptions>(_=>{});
+builder.Services.AddSingleton<RedisDriverPresenceStore>();
+builder.Services.AddSingleton<IDriverTripInbox,RedisDriverTripInbox>();
+builder.Services.AddSingleton<IDispatchEvents,FixtureDispatchEvents>();
+builder.Services.AddScoped<DispatchBookingService>();
+builder.Services.AddSingleton<DispatchGrid>();builder.Services.Configure<DispatchOptions>(o=>{o.RedisConnection=Environment.GetEnvironmentVariable("YMO_TEST_REDIS")??"";o.RedisPrefix="ymo:test:{presence}:"+Guid.NewGuid().ToString("N")+":";});
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
 var opts=Options.Create(new CustomerPlacesOptions{Enabled=true,ApiKey="fixture-key"});
@@ -116,3 +120,5 @@ sealed class RouteHandler:HttpMessageHandler{
       Content=new StringContent("{\"routes\":[{\"distanceMeters\":6000,\"duration\":\"800s\",\"polyline\":{\"encodedPolyline\":\"_p~iF~ps|U_ulLnnqC_mqNvxq`@\"}}]}",Encoding.UTF8,"application/json")
     });
 }
+
+sealed class FixtureDispatchEvents : IDispatchEvents { public Task ChangedAsync(Guid driverId,CancellationToken ct)=>Task.CompletedTask; }

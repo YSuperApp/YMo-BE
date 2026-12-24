@@ -74,7 +74,7 @@ builder.Services.AddOptions<DispatchOptions>().BindConfiguration("Dispatch")
     .Validate(o => o.H3Resolution is >= 7 and <= 10 && o.MaxSearchRing is >= 0 and <= 8 && o.MaxCandidates is >= 1 and <= 25 &&
         o.PresenceLifetimeSeconds is >= 15 and <= 60 && o.OfferLifetimeSeconds is >= 10 and <= 60 &&
         o.SearchLifetimeSeconds is >= 60 and <= 600 && o.SweepSeconds is >= 1 and <= 15 && o.MaxPickupSeconds is >= 60 and <= 3600 &&
-        o.RedisPrefix.Length is > 0 and <= 100 && o.RedisPrefix.Contains("{presence}") &&
+        o.AutoAcceptEtaToleranceSeconds is >= 0 and <= 120 && o.RedisPrefix.Length is > 0 and <= 100 && o.RedisPrefix.Contains("{presence}") &&
         (!o.Enabled || (!string.IsNullOrWhiteSpace(o.RedisConnection) && !string.IsNullOrWhiteSpace(o.GoogleRoutesApiKey))),
         "Cấu hình Dispatch không hợp lệ; khi bật cần RedisConnection và GoogleRoutesApiKey.").ValidateOnStart();
 builder.Services.AddSingleton<DispatchGrid>();

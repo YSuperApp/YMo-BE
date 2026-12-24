@@ -10,9 +10,10 @@ using YMo_BE.Helpers;
 
 namespace YMo_BE.Services.Customers;
 
-// Phase06 persists a customer-owned request but intentionally does not activate matching or payments.
+// New quote-bound requests enter the existing dispatcher only under the separate DEV gate.
 public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
-    IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config)
+    IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
+    DispatchBookingService dispatchBookings)
 {
     private void RequireEnabled() {
         if(!env.IsDevelopment()||!config.GetValue<bool>("CustomerBookings:Enabled"))
@@ -24,7 +25,7 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
     private static bool Label(string? s)=>s is not null&&s.Trim().Length is >0 and <=200&&!s.Any(char.IsControl);
     private static string Hash(CreateCustomerBookingInput input) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(input)));
-    private IQueryable<DispatchTrip> Owned(CustomerIdentity owner)=>db.DispatchTrips.Where(x=>
+    private IQueryable<DispatchTrip> Owned(CustomerIdentity owner)=>db.DispatchTrips.Include(x=>x.Assignments).Where(x=>
         x.CustomerIssuer==owner.Issuer&&x.CustomerSubject==owner.Subject&&x.BookingQuoteNonce!=null);
 
     private Task<int> LockOwner(CustomerIdentity owner,CancellationToken ct) {
@@ -43,12 +44,12 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         // Serialize all attempts per authenticated customer, not just the same request ID.
         await LockOwner(owner,ct);
-        var existing=await db.DispatchTrips.AsNoTracking().SingleOrDefaultAsync(x=>x.CustomerIssuer==owner.Issuer&&
+        var existing=await db.DispatchTrips.AsNoTracking().Include(x=>x.Assignments).SingleOrDefaultAsync(x=>x.CustomerIssuer==owner.Issuer&&
             x.CustomerSubject==owner.Subject&&x.RequestId==input.RequestId,ct);
         if(existing is not null) {
             // Identical retry is safe even after quote expiry/redeploy; do not retain raw quote token in DB.
             if(existing.BookingRequestHash!=hash) throw Conflict("BOOKING_REQUEST_REUSED","Mã yêu cầu đã được dùng cho hành trình khác.");
-            await tx.CommitAsync(ct);return Map(existing);
+            await tx.CommitAsync(ct);return await MapAsync(existing,ct);
         }
         if(await db.DispatchTrips.AnyAsync(x=>x.CustomerIssuer==owner.Issuer&&x.CustomerSubject==owner.Subject&&
             (x.Status==DispatchTripStatus.PendingDispatch||x.Status==DispatchTripStatus.Searching||x.Status==DispatchTripStatus.Assigned||x.Status==DispatchTripStatus.InProgress),ct))
@@ -61,6 +62,11 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
         var pickup=input.Route.Origin.Address?.Trim()??normalized.PickupLabel;
         var destination=input.Route.Destination.Address?.Trim()??normalized.DestinationLabel;
         if(!Label(pickup)||!Label(destination))throw Invalid();
+        var startDispatch=config.GetValue<bool>("CustomerBookings:DispatchEnabled");
+        if(startDispatch&&!dispatch.Value.Enabled)
+            throw new BusinessException("DISPATCH_UNAVAILABLE","Điều phối chuyến chưa sẵn sàng.",503);
+        // Driver wire contract currently permits labels of at most 180 characters.
+        if(startDispatch&&(pickup.Length>180||destination.Length>180))throw Invalid();
         var now=clock.GetUtcNow();
         var trip=new DispatchTrip {
             RequestId=input.RequestId,CustomerIssuer=owner.Issuer,CustomerSubject=owner.Subject,
@@ -72,13 +78,13 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
             PickupLabel=pickup,DestinationLabel=destination,
             DistanceMeters=claims.DistanceMeters,DurationSeconds=claims.DurationSeconds,
             PickupCell=grid.Cell(claims.Pickup.Latitude,claims.Pickup.Longitude,dispatch.Value.H3Resolution),
-            Status=DispatchTripStatus.PendingDispatch,CreatedAt=now,UpdatedAt=now,DispatchAt=now,
+            Status=startDispatch?DispatchTripStatus.Searching:DispatchTripStatus.PendingDispatch,CreatedAt=now,UpdatedAt=now,DispatchAt=now,
             NextAttemptAt=now,SearchUntil=now.AddSeconds(dispatch.Value.SearchLifetimeSeconds),
         };
         trip.Fare=new TripFare {TripId=trip.Id,FareAmount=claims.Amount,PaymentMethod=DispatchPayment.Cash,PaymentStatus=TripPaymentStatus.Pending};
         db.DispatchTrips.Add(trip);
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
-        return Map(trip);
+        return await MapAsync(trip,ct);
     }
 
     public async Task<CustomerActiveBookingResponse> ActiveAsync(CustomerIdentity owner,CancellationToken ct) {
@@ -86,36 +92,40 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
         var trip=await Owned(owner).AsNoTracking().Where(x=>x.Status==DispatchTripStatus.PendingDispatch||
             x.Status==DispatchTripStatus.Searching||x.Status==DispatchTripStatus.Assigned||x.Status==DispatchTripStatus.InProgress)
             .OrderByDescending(x=>x.CreatedAt).FirstOrDefaultAsync(ct);
-        return new(trip is null?null:Map(trip));
+        return new(trip is null?null:await MapAsync(trip,ct));
     }
     public async Task<CustomerBookingResponse> GetAsync(CustomerIdentity owner,Guid id,CancellationToken ct) {
         RequireEnabled();
-        return Map(await Owned(owner).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct)??throw Missing());
+        return await MapAsync(await Owned(owner).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct)??throw Missing(),ct);
     }
     public async Task<CustomerBookingResponse> CancelAsync(CustomerIdentity owner,Guid id,CancellationToken ct) {
         RequireEnabled();
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
-        await LockOwner(owner,ct);
-        // Only lock this owner's new booking. Never run Driver settlement or mutate assignment/session.
-        var trip=await db.DispatchTrips.FromSqlInterpolated($"SELECT * FROM \"DispatchTrips\" WHERE \"Id\"={id} AND \"CustomerIssuer\"={owner.Issuer} AND \"CustomerSubject\"={owner.Subject} AND \"BookingQuoteNonce\" IS NOT NULL FOR UPDATE")
-            .SingleOrDefaultAsync(ct)??throw Missing();
-        if(trip.Status==DispatchTripStatus.Cancelled){await tx.CommitAsync(ct);return Map(trip);}
-        if(trip.Status!=DispatchTripStatus.PendingDispatch)throw Conflict("TRIP_CANNOT_CANCEL","Chuyến không còn ở trạng thái chờ xác nhận điều phối.");
-        var now=clock.GetUtcNow();
-        trip.Status=DispatchTripStatus.Cancelled;trip.CancelledBy=TripCancellationActor.Customer;
-        trip.CancellationReason="Khách hàng hủy yêu cầu.";trip.EndedAt=now;trip.UpdatedAt=now;trip.BookingVersion++;
-        if(trip.Fare is {PaymentStatus:TripPaymentStatus.Pending} fare)fare.PaymentStatus=TripPaymentStatus.Cancelled;
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return Map(trip);
+        // Share the existing trip lock, assignment cancellation and post-commit Driver notification.
+        // The quote-bound filter is checked inside that transaction, not only against a client ID.
+        try { await dispatchBookings.CancelAsync(owner,id,ct,quoteBoundOnly:true); }
+        catch(BusinessException ex) when(ex.StatusCode==404) { throw Missing(); }
+        return await GetAsync(owner,id,ct);
     }
-    private static CustomerBookingResponse Map(DispatchTrip trip) {
+
+    private async Task<CustomerAssignedDriver?> ReadAssignedDriverAsync(TripAssignment? assignment,CancellationToken ct) {
+        if(assignment is null)return null;
+        return await (from d in db.DriverProfiles.AsNoTracking()
+            join v in db.DriverVehicles.AsNoTracking() on d.Id equals v.DriverId
+            where d.Id==assignment.DriverId && v.Id==assignment.VehicleId
+            select new CustomerAssignedDriver(d.FullName,d.AverageRating,v.Brand,v.Color,v.LicensePlate))
+            .SingleOrDefaultAsync(ct);
+    }
+
+    private async Task<CustomerBookingResponse> MapAsync(DispatchTrip trip,CancellationToken ct) {
         if(trip.Fare?.FareAmount is not decimal amount||trip.DistanceMeters is not int distance||trip.DurationSeconds is not int duration||
             trip.BookingVersion<1||trip.SeatCount is null)throw new BusinessException("BOOKING_DATA_UNAVAILABLE","Thông tin chuyến đi chưa đầy đủ.",503);
         var service=trip.SeatCount switch {0=>"motorbike",4=>"car4",7=>"car7",_=>throw Invalid()};
+        var assignment=trip.Assignments.SingleOrDefault(x=>x.EndedAt==null);
         var status=trip.Status switch {DispatchTripStatus.PendingDispatch=>"pending-dispatch",DispatchTripStatus.Cancelled=>"cancelled",
-            DispatchTripStatus.Searching=>"searching",DispatchTripStatus.Assigned=>"assigned",DispatchTripStatus.InProgress=>"in-progress",
+            DispatchTripStatus.Searching=>"searching",DispatchTripStatus.Assigned=>assignment?.Status==TripAssignmentStatus.Arrived?"arrived":"assigned",DispatchTripStatus.InProgress=>"in-progress",
             DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Unmatched=>"unmatched",_=>"arrived"};
         return new(trip.Id,trip.TripCode,status,trip.BookingVersion,service,trip.PickupLabel,trip.DestinationLabel,distance,duration,
             checked((long)amount),CustomerFarePolicy.Currency,"cash",trip.Fare.PaymentStatus==TripPaymentStatus.Cancelled?"cancelled":
-            trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt);
+            trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct));
     }
 }

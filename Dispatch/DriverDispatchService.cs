@@ -103,6 +103,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 Status = TripAssignmentStatus.Accepted, AcceptedAt = now, UpdatedAt = now};
             trip.Assignments.Add(assignment); db.TripAssignments.Add(assignment);
             trip.Status = DispatchTripStatus.Assigned; trip.UpdatedAt = now;
+            CustomerBookingVersion.Advance(trip);
             return Map(trip, assignment);
         }, ct);
         await ClearNotificationsAsync(tripId, driverId, ct);
@@ -154,6 +155,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             };
             if (!valid) throw Conflict("TRIP_STATE_INVALID", "Trạng thái chuyến đi đã thay đổi. Vui lòng tải lại.");
             var now = clock.GetUtcNow(); assignment.UpdatedAt = now; trip.UpdatedAt = now;
+            CustomerBookingVersion.Advance(trip);
             if (target == DispatchTripStatus.Arrived) {assignment.Status = TripAssignmentStatus.Arrived; assignment.ArrivedAt = now;}
             if (target == DispatchTripStatus.InProgress) {assignment.Status = TripAssignmentStatus.InProgress; assignment.StartedAt = now; trip.Status = target;}
             if (target == DispatchTripStatus.Completed) {assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;}
@@ -177,7 +179,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
 
     public async Task<bool> EligibleAsync(DriverAggregate d, DispatchTrip trip, CancellationToken ct)
     {
-        if (!Ready(d, clock.GetUtcNow()) || d.Vehicle!.VehicleType != trip.VehicleType || await BusyAsync(d.Profile.Id, ct)) return false;
+        if (!Ready(d, clock.GetUtcNow()) || !DispatchVehicleClass.Matches(trip, d.Vehicle) || await BusyAsync(d.Profile.Id, ct)) return false;
         if (trip.Assignments.Any(x => x.DriverId == d.Profile.Id && x.Status == TripAssignmentStatus.Cancelled)) return false;
         var p = await db.DriverTripPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.DriverId == d.Profile.Id, ct);
         if ((trip.ScheduledPickupAt is not null && p?.AcceptScheduledTrips == false) ||

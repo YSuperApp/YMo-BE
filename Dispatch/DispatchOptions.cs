@@ -10,6 +10,7 @@ public sealed class DispatchOptions
     public int SearchLifetimeSeconds { get; set; } = 180;
     public int SweepSeconds { get; set; } = 3;
     public int MaxPickupSeconds { get; set; } = 1200;
+    public int AutoAcceptEtaToleranceSeconds { get; set; } = 60;
     public string RedisConnection { get; set; } = "";
     public string RedisPrefix { get; set; } = "ymo:dispatch:{presence}:";
     public string GoogleRoutesApiKey { get; set; } = "";
