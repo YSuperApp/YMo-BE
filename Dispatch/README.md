@@ -71,7 +71,7 @@ All driver routes require the existing Driver JWT; customer routes require the e
 | `POST /api/driver/dispatch/trips/{id}/start` | Arrived -> InProgress |
 | `POST /api/driver/dispatch/trips/{id}/complete` | InProgress -> Completed; updates authoritative session count |
 | `POST /api/driver/dispatch/trips/{id}/cancel` | Cancels an Assigned/Arrived trip |
-| `POST /api/customer/trips` | Creates an idempotent request for the authenticated customer |
+| `POST /api/customer/trips` | Creates an idempotent request for the authenticated customer; new quote-bound requests enter Searching when Dispatch.Enabled is true |
 | `GET /api/customer/trips/{id}` | Reads the customer's own trip |
 | `POST /api/customer/trips/{id}/cancel` | Cancels own trip before it starts; revokes pending offer |
 

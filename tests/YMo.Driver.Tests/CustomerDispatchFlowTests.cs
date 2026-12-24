@@ -25,10 +25,10 @@ public sealed class CustomerDispatchFlowTests(PostgresFixture postgres) : IClass
         var customer=h.Owner();
         var old=h.Owner();
         var oldInput=h.Input(old);
-        h.Config["CustomerBookings:DispatchEnabled"]="false";
         var pending=await h.Customer(s=>s.CreateAsync(old,oldInput,default));
-        Assert.Equal("pending-dispatch",pending.Status);
-        h.Config["CustomerBookings:DispatchEnabled"]="true";
+        // Recreate a historical DEV booking without dispatching it on retry.
+        await using (var legacyDb=postgres.Context())
+            await legacyDb.DispatchTrips.Where(x=>x.Id==pending.Id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.Status,DispatchTripStatus.PendingDispatch));
         Assert.Equal("pending-dispatch",(await h.Customer(s=>s.CreateAsync(old,oldInput,default))).Status);
         var driver=await h.Online();
         var input=h.Input(customer);
@@ -119,7 +119,7 @@ public sealed class CustomerDispatchFlowTests(PostgresFixture postgres) : IClass
         private readonly DispatchGrid grid=new();
         private readonly CustomerQuoteTokens tokens=new(new EphemeralDataProtectionProvider());
         public IConfigurationRoot Config {get;}=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{
-            ["CustomerBookings:Enabled"]="true",["CustomerBookings:DispatchEnabled"]="true"}).Build();
+            ["CustomerBookings:Enabled"]="true"}).Build();
         public TestClock Clock=>sessions.Clock;
         public IOptions<DispatchOptions> Options {get;}
         public RedisDriverPresenceStore Presence {get;}
