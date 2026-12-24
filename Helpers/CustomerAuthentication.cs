@@ -11,6 +11,7 @@ public static class CustomerAuthentication
 
     public static IServiceCollection AddCustomerAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddCustomerDevSessions(configuration);
         var section = configuration.GetSection("CustomerJwt");
         var key = section["SigningKey"];
         var issuer = section["Issuer"];
@@ -40,6 +41,12 @@ public static class CustomerAuthentication
                 ValidAlgorithms = [SecurityAlgorithms.HmacSha256], ClockSkew = TimeSpan.FromSeconds(30),
                 RoleClaimType = "role", NameClaimType = "sub"
             };
+            options.Events = new JwtBearerEvents { OnTokenValidated = context => {
+                if (context.Principal!.HasClaim(claim => claim.Type == YMo_BE.Services.CustomerDevSessionService.ModeClaim) &&
+                    !context.HttpContext.RequestServices.GetRequiredService<YMo_BE.Services.CustomerDevSessionService>().IsActive(context.Principal))
+                    context.Fail("DEV session is not active.");
+                return Task.CompletedTask;
+            } };
         });
         services.AddAuthorization(options => options.AddPolicy(Policy, policy =>
             policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser()
