@@ -17,7 +17,7 @@ public sealed class PickupRoutingDiagnosticsTests
     [InlineData("{\"error\":{\"details\":[{\"reason\":\"SERVICE_DISABLED\"}]}}", "API_DISABLED")]
     [InlineData("provider-private-message", "UPSTREAM_REJECTED")]
     [InlineData("{\"error\":{\"details\":[{\"reason\":\"provider-private-message\"}]}}", "UPSTREAM_REJECTED")]
-    public async Task ForbiddenRoutingLogsOnlyWhitelistedCategoryAndDoesNotOfferFallback(string body, string category)
+    public async Task DeniedRoutingFailsClosedAndLogsOnlyWhitelistedCategories(string body, string category)
     {
         var handler = new Handler(body); using var client = new HttpClient(handler);
         var logger = new CaptureLogger();
@@ -25,11 +25,14 @@ public sealed class PickupRoutingDiagnosticsTests
         var presence = new DriverPresence(Guid.NewGuid(), Guid.NewGuid(), 10.7769, 106.7009, 10, TestData.Now, TestData.Now, "89659831233ffff", true);
         var error = await Assert.ThrowsAsync<BusinessException>(() => service.RoutesAsync([presence], DispatchDatabaseTests.Trip(), default));
         Assert.Equal("ROUTING_UNAVAILABLE", error.Code); Assert.Equal(503, error.StatusCode);
-        Assert.Equal(1, handler.Calls);
-        var message = Assert.Single(logger.Messages);
-        Assert.Contains("Category=" + category, message); Assert.Contains("HttpStatus=403", message);
-        foreach (var secret in new[] { "secret-test-key", "provider-private-message", "10.7769", "106.7009" })
-            Assert.DoesNotContain(secret, message);
+        Assert.Equal(category == "ACCESS_DENIED" ? 2 : 1, handler.Calls);
+        Assert.Equal(handler.Calls, logger.Messages.Count);
+        foreach (var message in logger.Messages)
+        {
+            Assert.Contains("Category=" + category, message); Assert.Contains("HttpStatus=403", message);
+            foreach (var secret in new[] { "secret-test-key", "provider-private-message", "10.7769", "106.7009" })
+                Assert.DoesNotContain(secret, message);
+        }
     }
 
     private sealed class Handler(string body) : HttpMessageHandler
