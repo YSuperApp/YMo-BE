@@ -37,6 +37,8 @@ builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSes
         o.VerificationLifetimeSeconds is >= 10 and <= 600 && !string.IsNullOrWhiteSpace(o.ContractVersion), "Cấu hình DriverSessions không hợp lệ.").ValidateOnStart();
 builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.AddCustomerAuthentication(builder.Configuration);
+builder.Services.AddCustomerPlaces(builder.Configuration);
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
 builder.Services.AddSingleton(TimeProvider.System);
 var storageProvider = builder.Configuration["FileStorage:Provider"] ?? "Local";
 if (!storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase) && !storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase))
@@ -76,7 +78,7 @@ builder.Services.AddOptions<DispatchOptions>().BindConfiguration("Dispatch")
     .Validate(o => o.H3Resolution is >= 7 and <= 10 && o.MaxSearchRing is >= 0 and <= 8 && o.MaxCandidates is >= 1 and <= 25 &&
         o.PresenceLifetimeSeconds is >= 15 and <= 60 && o.OfferLifetimeSeconds is >= 10 and <= 60 &&
         o.SearchLifetimeSeconds is >= 60 and <= 600 && o.SweepSeconds is >= 1 and <= 15 && o.MaxPickupSeconds is >= 60 and <= 3600 &&
-        o.RedisPrefix.Length is > 0 and <= 100 && o.RedisPrefix.Contains("{presence}") &&
+        o.AutoAcceptEtaToleranceSeconds is >= 0 and <= 120 && o.RedisPrefix.Length is > 0 and <= 100 && o.RedisPrefix.Contains("{presence}") &&
         (!o.Enabled || (!string.IsNullOrWhiteSpace(o.RedisConnection) && !string.IsNullOrWhiteSpace(o.GoogleRoutesApiKey))),
         "Cấu hình Dispatch không hợp lệ; khi bật cần RedisConnection và GoogleRoutesApiKey.").ValidateOnStart();
 builder.Services.AddSingleton<DispatchGrid>();
@@ -144,6 +146,8 @@ if (seedDriverDemo)
         DriverDemoSeeder.Username, seeded.DriverId, seeded.Created, seeded.FileCount);
     return;
 }
+await YMo_BE.Services.Customers.CustomerFareInitialization.RunIfEnabledAsync(app);
+await YMo_BE.Services.Customers.CustomerBookingInitialization.RunIfEnabledAsync(app);
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();

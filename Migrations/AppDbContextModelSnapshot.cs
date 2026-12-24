@@ -30,6 +30,22 @@ namespace YMo_BE.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BookingQuoteNonce")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BookingRequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("BookingTariffVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int>("BookingVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("CancellationReason")
                         .HasColumnType("text");
 
@@ -101,6 +117,9 @@ namespace YMo_BE.Migrations
                     b.Property<DateTimeOffset>("SearchUntil")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("SeatCount")
+                        .HasColumnType("integer");
+
                     b.Property<short>("Status")
                         .HasColumnType("smallint");
 
@@ -121,6 +140,14 @@ namespace YMo_BE.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BookingQuoteNonce")
+                        .IsUnique()
+                        .HasFilter("\"BookingQuoteNonce\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "CustomerIssuer", "CustomerSubject" }, "UX_DispatchTrips_ActiveCustomerBooking")
+                        .IsUnique()
+                        .HasFilter("\"BookingQuoteNonce\" IS NOT NULL AND \"Status\" IN (0,1,3,7)");
+
                     b.HasIndex("TripCode")
                         .IsUnique();
 
@@ -135,6 +162,8 @@ namespace YMo_BE.Migrations
 
                     b.ToTable("DispatchTrips", null, t =>
                         {
+                            t.HasCheckConstraint("CK_DispatchTrips_CustomerBooking", "(\"BookingQuoteNonce\" IS NULL AND \"BookingRequestHash\" IS NULL AND \"BookingTariffVersion\" IS NULL AND \"SeatCount\" IS NULL AND \"BookingVersion\" = 0 AND \"Status\" <> 7) OR (\"BookingQuoteNonce\" IS NOT NULL AND \"BookingRequestHash\" IS NOT NULL AND char_length(\"BookingRequestHash\") = 64 AND \"BookingTariffVersion\" IS NOT NULL AND \"BookingVersion\" >= 1 AND \"SeatCount\" IS NOT NULL AND ((\"VehicleType\" = 1 AND \"SeatCount\" = 0) OR (\"VehicleType\" = 2 AND \"SeatCount\" IN (4,7))) AND \"DistanceMeters\" IS NOT NULL AND \"DistanceMeters\" > 0 AND \"DurationSeconds\" IS NOT NULL AND \"DurationSeconds\" > 0)");
+
                             t.HasCheckConstraint("CK_DispatchTrips_CancelledBy", "\"CancelledBy\" IS NULL OR \"CancelledBy\" BETWEEN 1 AND 4");
 
                             t.HasCheckConstraint("CK_DispatchTrips_Coordinates", "\"PickupLatitude\" BETWEEN -90 AND 90 AND \"PickupLongitude\" BETWEEN -180 AND 180 AND \"DestinationLatitude\" BETWEEN -90 AND 90 AND \"DestinationLongitude\" BETWEEN -180 AND 180");
@@ -143,7 +172,7 @@ namespace YMo_BE.Migrations
 
                             t.HasCheckConstraint("CK_DispatchTrips_Times", "\"SearchUntil\" > \"DispatchAt\" AND \"DispatchAt\" >= \"CreatedAt\" AND \"UpdatedAt\" >= \"CreatedAt\" AND (\"EndedAt\" IS NULL OR \"EndedAt\" >= \"CreatedAt\")");
 
-                            t.HasCheckConstraint("CK_DispatchTrips_Values", "\"Status\" IN (0,1,3,4,5,6) AND \"VehicleType\" IN (1,2) AND length(\"PickupLabel\") > 0 AND length(\"DestinationLabel\") > 0 AND length(\"CustomerIssuer\") > 0 AND length(\"CustomerSubject\") > 0");
+                            t.HasCheckConstraint("CK_DispatchTrips_Values", "\"Status\" IN (0,1,3,4,5,6,7) AND \"VehicleType\" IN (1,2) AND length(\"PickupLabel\") > 0 AND length(\"DestinationLabel\") > 0 AND length(\"CustomerIssuer\") > 0 AND length(\"CustomerSubject\") > 0");
                         });
                 });
 
@@ -164,6 +193,9 @@ namespace YMo_BE.Migrations
                         .HasPrecision(18)
                         .HasColumnType("numeric(18,0)");
 
+                    b.Property<int>("SeatCount")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("ToDistanceMeters")
                         .HasColumnType("integer");
 
@@ -177,12 +209,13 @@ namespace YMo_BE.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("VehicleType", "FromDistanceMeters")
+                    b.HasIndex("VehicleType", "SeatCount", "FromDistanceMeters")
                         .IsUnique()
                         .HasFilter("\"IsActive\"");
 
                     b.ToTable("FareRateTiers", null, t =>
                         {
+                            t.HasCheckConstraint("CK_FareRateTiers_SeatCount", "\"VehicleType\" = 1 AND \"SeatCount\" = 0 OR \"VehicleType\" = 2 AND \"SeatCount\" IN (0,4,7)");
                             t.HasCheckConstraint("CK_FareRateTiers_Bounds", "\"VehicleType\" IN (1,2) AND \"FromDistanceMeters\" >= 0 AND (\"ToDistanceMeters\" IS NULL OR \"ToDistanceMeters\" > \"FromDistanceMeters\") AND \"PricePerKm\" >= 0");
                         });
                 });

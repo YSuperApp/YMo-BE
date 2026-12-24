@@ -34,7 +34,7 @@ public sealed class DispatchDemandService(AppDbContext db, DispatchGrid grid, Ti
     {
         var from = now.AddMinutes(-WindowMinutes);
         return trips.Where(x => cells.Contains(x.PickupCell) && x.VehicleType == vehicle &&
-                x.Status != DispatchTripStatus.Cancelled && x.CreatedAt <= now && x.DispatchAt <= now &&
+                x.Status != DispatchTripStatus.Cancelled && x.Status != DispatchTripStatus.PendingDispatch && x.CreatedAt <= now && x.DispatchAt <= now &&
                 (x.CreatedAt >= from || (x.Status == DispatchTripStatus.Searching && x.SearchUntil > now)))
             .GroupBy(x => x.PickupCell)
             .Select(group => new DispatchDemandCell(group.Key, group.Count(),
