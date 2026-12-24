@@ -23,14 +23,17 @@ static class Verify {
         Check(Schedule.Source=="database"&&Schedule.Status=="available","Existing agreed rates");
         Check(CustomerFarePolicy.Resolve([],true).Source=="approved-dev-default","Explicit empty DEV fallback");
         Check(CustomerFarePolicy.Resolve([],false).Status=="unavailable","No prod fallback");
-        Check(CustomerFarePolicy.Resolve([..CustomerFarePolicy.Approved.Take(4)],true).Source=="tariff-mismatch","Partial rates fail closed");
+        Check(CustomerFarePolicy.Resolve([..CustomerFarePolicy.Approved.Take(8)],true).Source=="tariff-mismatch","Partial rates fail closed");
         Check(CustomerFarePolicy.Resolve([..CustomerFarePolicy.Approved.Select((tier,i)=>i==1?tier with {PricePerKm=9000}:tier)],true).Status=="unavailable","Mismatch never overwritten");
-        foreach(var (meters,bike,car) in new (int,long,long)[] {
-            (1,5,12),(999,4995,11988),(4999,24995,59988),(5000,25000,60000),(5001,25010,60015),
-            (6000,35000,75000),(14999,124990,209985),(15000,125000,210000),(15001,125010,210013),(20000,175000,275000)}) {
+        Check(CustomerFarePolicy.SeedAction([])=="insert","Empty rates may be seeded");
+        Check(CustomerFarePolicy.SeedAction(CustomerFarePolicy.Previous)=="replace-previous","Exact previous tariff may be replaced");
+        Check(CustomerFarePolicy.SeedAction(CustomerFarePolicy.Approved)=="already-configured","Idempotent seed");
+        Check(CustomerFarePolicy.SeedAction(CustomerFarePolicy.Approved.Take(8).ToArray())=="refuse","Unexpected tariff must not be overwritten");
+        foreach(var (meters,bike,car4,car7) in new (int,long,long,long)[] {
+            (1,12000,28000,32000),(1999,12000,28000,32000),(2000,12000,28000,32000),(2001,12006,28014,32016),(4999,29994,69986,79984),(5000,30000,70000,80000),(5001,30006,70012,80014),(6000,35500,82000,94000),(14999,84995,189988,219986),(15000,85000,190000,220000),(15001,85005,190010,220012),(20000,110000,240000,280000)}) {
             Check(CustomerFarePolicy.Calculate("motorbike",meters,Schedule)==bike,$"Bike {meters}");
-            Check(CustomerFarePolicy.Calculate("car4",meters,Schedule)==car,$"Car4 {meters}");
-            Check(CustomerFarePolicy.Calculate("car7",meters,Schedule)==car,$"Car7 {meters}");
+            Check(CustomerFarePolicy.Calculate("car4",meters,Schedule)==car4,$"Car4 {meters}");
+            Check(CustomerFarePolicy.Calculate("car7",meters,Schedule)==car7,$"Car7 {meters}");
         }
         Check(CustomerFarePolicy.ServiceFor(VehicleType.Motorcycle,null)=="motorbike","Motorcycle type");
         Check(CustomerFarePolicy.ServiceFor(VehicleType.Car,4)=="car4","4 seats exact");
@@ -39,23 +42,23 @@ static class Verify {
         foreach(var bad in new[]{0,-1,10000001})Reject(()=>CustomerFarePolicy.Calculate("car4",bad,Schedule),"FARE_UNAVAILABLE");
         Reject(()=>CustomerFarePolicy.Calculate("fake",1000,Schedule),"FARE_UNAVAILABLE");
         var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());var expiry=DateTimeOffset.UtcNow.AddMinutes(5);
-        var quote=tokens.Issue(Input,Route,"car4",75000,expiry);
-        var verified=tokens.Verify(quote.QuoteId,Input,"car4"); Check(verified.Amount==75000&&verified.Currency=="VND"&&verified.DistanceMeters==6000,"Token authentic");
+        var quote=tokens.Issue(Input,Route,"car4",82000,expiry);
+        var verified=tokens.Verify(quote.QuoteId,Input,"car4"); Check(verified.Amount==82000&&verified.Currency=="VND"&&verified.DistanceMeters==6000,"Token authentic");
         Reject(()=>tokens.Verify(quote.QuoteId,Input,"car7"),"QUOTE_INVALID_OR_EXPIRED");
         Reject(()=>tokens.Verify(quote.QuoteId,Input with {Destination=new(10.9,106.9)},"car4"),"QUOTE_INVALID_OR_EXPIRED");
         var changed=quote.QuoteId.ToCharArray();changed[changed.Length/2]=changed[changed.Length/2]=='A'?'B':'A';
         Reject(()=>tokens.Verify(new string(changed),Input,"car4"),"QUOTE_INVALID_OR_EXPIRED");
-        var expired=tokens.Issue(Input,Route,"car4",75000,DateTimeOffset.UtcNow.AddSeconds(-1));
+        var expired=tokens.Issue(Input,Route,"car4",82000,DateTimeOffset.UtcNow.AddSeconds(-1));
         Reject(()=>tokens.Verify(expired.QuoteId,Input,"car4"),"QUOTE_INVALID_OR_EXPIRED");
         Reject(()=>new CustomerQuoteTokens(new EphemeralDataProtectionProvider()).Verify(quote.QuoteId,Input,"car4"),"QUOTE_INVALID_OR_EXPIRED");
         var provider=new Handler();var options=Options.Create(new CustomerPlacesOptions{Enabled=true,ApiKey="fixture-key"});
         var routes=new CustomerRouteService(new HttpClient(provider),options,new(options));var rates=new Rates(Schedule);
         var service=new CustomerQuoteService(routes,rates,tokens,TimeProvider.System);
         var result=await service.PreviewAsync(Input,default);
-        Check(result.Route?.DistanceMeters==6000&&result.Quotes.Count==2&&result.Quotes.All(x=>x.Amount==75000),"Actual provider distance determines both car fares");
+        Check(result.Route?.DistanceMeters==6000&&result.Quotes.Count==2&&result.Quotes[0].Amount==82000&&result.Quotes[1].Amount==94000,"Actual provider distance determines distinct car fares");
         Check(provider.Calls==1&&rates.Calls==1&&result.Quotes[0].QuoteId!=result.Quotes[1].QuoteId,"One provider call for both car classes, distinct tokens");
         var bikeQuote=await service.PreviewAsync(Input with {TravelMode="TWO_WHEELER"},default);
-        Check(bikeQuote.Quotes.Count==1&&bikeQuote.Quotes[0].Amount==35000,"Bike price based on route distance");
+        Check(bikeQuote.Quotes.Count==1&&bikeQuote.Quotes[0].Amount==35500,"Bike price based on route distance");
         rates.Schedule=new("unavailable","tariff-mismatch","VND",[]);
         var missing=await service.PreviewAsync(Input,default);
         Check(missing.Route is not null&&missing.Quotes.Count==0&&missing.FareStatus=="unavailable","Route remains available on tariff mismatch");
@@ -74,12 +77,12 @@ static class Verify {
         var http=await client.PostAsJsonAsync("/api/customer/quotes/preview",Input);
         Check(http.IsSuccessStatusCode&&http.Headers.CacheControl?.NoStore==true,"Quote HTTP and no-store");
         var parsed=await http.Content.ReadFromJsonAsync<CustomerQuoteResponse>();
-        Check(parsed?.Quotes.Count==2&&parsed.Quotes[0].Amount==75000,"JSON contract");
+        Check(parsed?.Quotes.Count==2&&parsed.Quotes[0].Amount==82000,"JSON contract");
         calls=provider.Calls;
         var tampered=await client.PostAsJsonAsync("/api/customer/quotes/preview",new {origin=Input.Origin,destination=Input.Destination,travelMode=Input.TravelMode,amount=1,distanceMeters=1});
         Check(tampered.StatusCode==HttpStatusCode.BadRequest&&provider.Calls==calls,"Client-supplied prices/distances rejected before provider");
         var fare=await client.GetFromJsonAsync<CustomerFareSchedule>("/api/customer/quotes/rates");
-        Check(fare?.Tiers.Count==5&&fare.Source=="database","Read-only rate endpoint");
+        Check(fare?.Tiers.Count==9&&fare.MinimumBillableDistanceMeters==2000&&fare.Source=="database","Read-only rate endpoint");
         await app.StopAsync();Console.WriteLine($"Customer quote verification: {checks} checks PASS; synthetic Google, no database writes.");
     }
     sealed class Rates(CustomerFareSchedule schedule):ICustomerFareRates {

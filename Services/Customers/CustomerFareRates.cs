@@ -11,16 +11,20 @@ public interface ICustomerFareRates
     Task<CustomerFareSchedule> GetAsync(CancellationToken ct);
 }
 
-// Read-only reuse of the existing shared FareRateTiers table. No database writes or migration.
+// Read-only quote path; data initialization is a separate, explicit DEV operation.
 public sealed class CustomerFareRates(AppDbContext db, IHostEnvironment env, ILogger<CustomerFareRates> logger) : ICustomerFareRates
 {
+    public static CustomerFareTier ToTier(YMo_BE.Dispatch.FareRateTier x) =>
+        new(x.VehicleType==VehicleType.Motorcycle && x.SeatCount==0?"motorcycle":
+            x.VehicleType==VehicleType.Car ? x.SeatCount switch { 4=>"car4", 7=>"car7", 0=>"car", _=>"unknown" } : "unknown",
+            x.FromDistanceMeters,x.ToDistanceMeters,x.PricePerKm);
+
     public async Task<CustomerFareSchedule> GetAsync(CancellationToken ct)
     {
         try {
             var rows=await db.FareRateTiers.AsNoTracking().Where(x=>x.IsActive).OrderBy(x=>x.VehicleType)
-                .ThenBy(x=>x.FromDistanceMeters).Take(129).ToListAsync(ct);
-            var active=rows.Select(x=>new CustomerFareTier(x.VehicleType==VehicleType.Motorcycle?"motorcycle":x.VehicleType==VehicleType.Car?"car":"unknown",
-                x.FromDistanceMeters,x.ToDistanceMeters,x.PricePerKm)).ToArray();
+                .ThenBy(x=>x.SeatCount).ThenBy(x=>x.FromDistanceMeters).Take(129).ToListAsync(ct);
+            var active=rows.Select(ToTier).ToArray();
             return CustomerFarePolicy.Resolve(active,env.IsDevelopment());
         } catch (Exception ex) when (ex is DbException or InvalidOperationException or TimeoutException) {
             logger.LogWarning("Customer fare schedule unavailable.");

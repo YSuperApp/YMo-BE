@@ -58,6 +58,7 @@ public sealed class FareRateTierConfiguration : IEntityTypeConfiguration<FareRat
     public void Configure(EntityTypeBuilder<FareRateTier> b)
     {
         b.ToTable("FareRateTiers", t => {
+            t.HasCheckConstraint("CK_FareRateTiers_SeatCount", "\"VehicleType\" = 1 AND \"SeatCount\" = 0 OR \"VehicleType\" = 2 AND \"SeatCount\" IN (0,4,7)");
             t.HasCheckConstraint("CK_FareRateTiers_Bounds", "\"VehicleType\" IN (1,2) AND \"FromDistanceMeters\" >= 0 AND (\"ToDistanceMeters\" IS NULL OR \"ToDistanceMeters\" > \"FromDistanceMeters\") AND \"PricePerKm\" >= 0");
         });
         b.HasKey(x => x.Id);
@@ -65,6 +66,6 @@ public sealed class FareRateTierConfiguration : IEntityTypeConfiguration<FareRat
         b.Property(x => x.VehicleType).HasConversion<short>();
         b.Property(x => x.PricePerKm).HasPrecision(18, 0);
         b.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
-        b.HasIndex(x => new {x.VehicleType, x.FromDistanceMeters}).IsUnique().HasFilter("\"IsActive\"");
+        b.HasIndex(x => new {x.VehicleType, x.SeatCount, x.FromDistanceMeters}).IsUnique().HasFilter("\"IsActive\"");
     }
 }

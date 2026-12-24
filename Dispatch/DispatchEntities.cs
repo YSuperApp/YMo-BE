@@ -86,6 +86,8 @@ public sealed class FareRateTier
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public VehicleType VehicleType { get; set; }
+    // 0 = motorcycle or legacy unclassified car tariff; 4/7 = distinct car classes.
+    public int SeatCount { get; set; }
     public int FromDistanceMeters { get; set; }
     public int? ToDistanceMeters { get; set; }
     public decimal PricePerKm { get; set; }
