@@ -18,6 +18,8 @@ public static class CustomerPlaces
         services.AddSingleton<CustomerPlacesBudget>();
         services.AddHttpClient<CustomerPlacesService>(http => http.Timeout = TimeSpan.FromSeconds(6))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddHttpClient<CustomerRouteService>(http => http.Timeout = TimeSpan.FromSeconds(8))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         return services;
     }
 }
