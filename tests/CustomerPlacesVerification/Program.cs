@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -52,11 +53,12 @@ static class Verify
         await Fails(() => apiDenied.Service.SearchAsync(input, default), 503, "PLACES_UNAVAILABLE");
         Check(diagnosticLog.Entries.Any(x => x.Contains("SOURCE_NOT_ALLOWED")) && diagnosticLog.Entries.Any(x => x.Contains("API_NOT_ALLOWED")), "Operational failure categories logged");
         Check(diagnosticLog.Entries.All(x => !x.Contains("fixture-private-key") && !x.Contains("10.123") && !x.Contains("106.5678") && !x.Contains("private-address")), "Logs exclude key IP coordinates and address");
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Development", ContentRootPath = Path.GetTempPath() }); builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0"); builder.Configuration.Sources.Clear(); builder.Services.AddCustomerPlaces(builder.Configuration); builder.Services.AddControllers().AddApplicationPart(typeof(CustomerPlacesController).Assembly);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], EnvironmentName = "Development", ContentRootPath = Path.GetTempPath() }); builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0"); builder.Configuration.Sources.Clear(); builder.Services.AddCustomerPlaces(builder.Configuration); builder.Services.RemoveAll<ICustomerFareRates>(); builder.Services.AddSingleton<ICustomerFareRates, DisabledFareRates>(); builder.Services.AddSingleton(TimeProvider.System); builder.Services.AddControllers().AddApplicationPart(typeof(CustomerPlacesController).Assembly);
         await using var app = builder.Build(); app.UseMiddleware<ApiExceptionMiddleware>(); app.MapControllers(); await app.StartAsync(); using var client = new HttpClient { BaseAddress = new(app.Urls.Single()) };
         using var response = await client.PostAsJsonAsync("/api/customer/places/autocomplete", input); Check(response.StatusCode == HttpStatusCode.ServiceUnavailable, "Public default-off503 got " + response.StatusCode + ": " + (await response.Content.ReadAsStringAsync()).Replace("fixture-private-key", "[REDACTED]")); Check((await response.Content.ReadAsStringAsync()).Contains("PLACES_UNAVAILABLE"), "Sanitized HTTP error");
         using var invalid = await client.PostAsJsonAsync("/api/customer/places/autocomplete", new { query = "x", sessionToken = Token }); Check(invalid.StatusCode == HttpStatusCode.BadRequest, "Boundary validation400"); foreach (var body in new object[] { new {}, new { latitude = 10 }, new { longitude = 106 } }) { using var missing = await client.PostAsJsonAsync("/api/customer/places/reverse", body); Check(missing.StatusCode == HttpStatusCode.BadRequest, "Missing coordinates rejected, never defaulted to zero"); } await app.StopAsync(); Console.WriteLine($"Customer Places verification PASS: {checks} checks; no live provider requests.");
     }
+    sealed class DisabledFareRates : ICustomerFareRates { public Task<CustomerFareSchedule> GetAsync(CancellationToken ct) => Task.FromResult(new CustomerFareSchedule("unavailable","fixture","VND",[])); }
     sealed class CaptureLogger : ILogger<CustomerPlacesService> {
         public List<string> Entries { get; } = [];
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

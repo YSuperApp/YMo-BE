@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using YMo_BE.Services.Customers;
 namespace YMo_BE.Helpers;
 public sealed class CustomerPlacesOptions
@@ -20,6 +21,10 @@ public static class CustomerPlaces
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddHttpClient<CustomerRouteService>(http => http.Timeout = TimeSpan.FromSeconds(8))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddDataProtection();
+        services.AddScoped<ICustomerFareRates, CustomerFareRates>();
+        services.AddScoped<CustomerQuoteTokens>();
+        services.AddScoped<CustomerQuoteService>();
         return services;
     }
 }
