@@ -164,6 +164,9 @@ namespace YMo_BE.Migrations
                         .HasPrecision(18)
                         .HasColumnType("numeric(18,0)");
 
+                    b.Property<int>("SeatCount")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("ToDistanceMeters")
                         .HasColumnType("integer");
 
@@ -177,12 +180,13 @@ namespace YMo_BE.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("VehicleType", "FromDistanceMeters")
+                    b.HasIndex("VehicleType", "SeatCount", "FromDistanceMeters")
                         .IsUnique()
                         .HasFilter("\"IsActive\"");
 
                     b.ToTable("FareRateTiers", null, t =>
                         {
+                            t.HasCheckConstraint("CK_FareRateTiers_SeatCount", "\"VehicleType\" = 1 AND \"SeatCount\" = 0 OR \"VehicleType\" = 2 AND \"SeatCount\" IN (0,4,7)");
                             t.HasCheckConstraint("CK_FareRateTiers_Bounds", "\"VehicleType\" IN (1,2) AND \"FromDistanceMeters\" >= 0 AND (\"ToDistanceMeters\" IS NULL OR \"ToDistanceMeters\" > \"FromDistanceMeters\") AND \"PricePerKm\" >= 0");
                         });
                 });

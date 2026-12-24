@@ -9,11 +9,23 @@ namespace YMo_BE.Services.Customers;
 public static class CustomerFarePolicy
 {
     public const string Currency = "VND";
-    public const string Version = "2026-12-24-v1-progressive";
+    public const string Version = "2026-12-24-v2-class-progressive-min2km";
+    public const int MinimumBillableDistanceMeters = 2000;
     public static IReadOnlyList<CustomerFareTier> Approved { get; } = Array.AsReadOnly(new CustomerFareTier[] {
+        new("motorcycle",0,5000,6000), new("motorcycle",5000,15000,5500), new("motorcycle",15000,null,5000),
+        new("car4",0,5000,14000), new("car4",5000,15000,12000), new("car4",15000,null,10000),
+        new("car7",0,5000,16000), new("car7",5000,15000,14000), new("car7",15000,null,12000)
+    });
+    // Only this exact historic schedule may be replaced by the explicit DEV initializer.
+    public static IReadOnlyList<CustomerFareTier> Previous { get; } = Array.AsReadOnly(new CustomerFareTier[] {
         new("motorcycle",0,5000,5000), new("motorcycle",5000,null,10000),
         new("car",0,5000,12000), new("car",5000,15000,15000), new("car",15000,null,13000)
     });
+    public static bool Matches(IReadOnlyList<CustomerFareTier> actual,IReadOnlyList<CustomerFareTier> expected) =>
+        actual.OrderBy(x=>x.Vehicle,StringComparer.Ordinal).ThenBy(x=>x.FromDistanceMeters)
+        .SequenceEqual(expected.OrderBy(x=>x.Vehicle,StringComparer.Ordinal).ThenBy(x=>x.FromDistanceMeters));
+    public static string SeedAction(IReadOnlyList<CustomerFareTier> active) =>
+        Matches(active,Approved)?"already-configured":active.Count==0?"insert":Matches(active,Previous)?"replace-previous":"refuse";
 
     public static string? ServiceFor(VehicleType type, int? seats) => type switch {
         VehicleType.Motorcycle => "motorbike",
@@ -25,15 +37,14 @@ public static class CustomerFarePolicy
         "TWO_WHEELER" => ["motorbike"], "DRIVE" => ["car4","car7"], _ => []
     };
     public static string? VehicleFor(string service) => service switch {
-        "motorbike" => "motorcycle", "car4" or "car7" => "car", _ => null
+        "motorbike" => "motorcycle", "car4" => "car4", "car7" => "car7", _ => null
     };
 
     public static CustomerFareSchedule Resolve(IReadOnlyList<CustomerFareTier> active, bool allowDevDefault)
     {
         // Do not overwrite or silently mix an existing tariff with the owner-approved one.
         if (active.Count == 0 && allowDevDefault) return new("available","approved-dev-default",Currency,Approved);
-        if (active.OrderBy(x=>x.Vehicle,StringComparer.Ordinal).ThenBy(x=>x.FromDistanceMeters)
-            .SequenceEqual(Approved.OrderBy(x=>x.Vehicle,StringComparer.Ordinal).ThenBy(x=>x.FromDistanceMeters)))
+        if (Matches(active,Approved))
             return new("available","database",Currency,Approved);
         return new("unavailable",active.Count==0?"not-configured":"tariff-mismatch",Currency,[]);
     }
@@ -43,6 +54,7 @@ public static class CustomerFarePolicy
         var vehicle=VehicleFor(service);
         if (vehicle is null || distanceMeters <= 0 || distanceMeters > 10000000 ||
             schedule.Status!="available" || schedule.Currency!=Currency) throw Invalid();
+        distanceMeters=Math.Max(distanceMeters,MinimumBillableDistanceMeters);
         var tiers=schedule.Tiers.Where(x=>x.Vehicle==vehicle).OrderBy(x=>x.FromDistanceMeters).ToArray();
         int previous=0; decimal total=0;
         if(tiers.Length==0) throw Invalid();

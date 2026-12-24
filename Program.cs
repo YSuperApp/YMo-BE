@@ -141,6 +141,7 @@ if (seedDriverDemo)
         DriverDemoSeeder.Username, seeded.DriverId, seeded.Created, seeded.FileCount);
     return;
 }
+await YMo_BE.Services.Customers.CustomerFareInitialization.RunIfEnabledAsync(app);
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();
