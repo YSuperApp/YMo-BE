@@ -10,7 +10,7 @@ using YMo_BE.Helpers;
 
 namespace YMo_BE.Services.Customers;
 
-// New quote-bound requests enter the existing dispatcher only under the separate DEV gate.
+// New quote-bound bookings enter the same dispatcher as driver-facing trips.
 public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
     IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
     DispatchBookingService dispatchBookings)
@@ -62,11 +62,10 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
         var pickup=input.Route.Origin.Address?.Trim()??normalized.PickupLabel;
         var destination=input.Route.Destination.Address?.Trim()??normalized.DestinationLabel;
         if(!Label(pickup)||!Label(destination))throw Invalid();
-        var startDispatch=config.GetValue<bool>("CustomerBookings:DispatchEnabled");
-        if(startDispatch&&!dispatch.Value.Enabled)
+        if(!dispatch.Value.Enabled)
             throw new BusinessException("DISPATCH_UNAVAILABLE","Điều phối chuyến chưa sẵn sàng.",503);
         // Driver wire contract currently permits labels of at most 180 characters.
-        if(startDispatch&&(pickup.Length>180||destination.Length>180))throw Invalid();
+        if(pickup.Length>180||destination.Length>180)throw Invalid();
         var now=clock.GetUtcNow();
         var trip=new DispatchTrip {
             RequestId=input.RequestId,CustomerIssuer=owner.Issuer,CustomerSubject=owner.Subject,
@@ -78,7 +77,7 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
             PickupLabel=pickup,DestinationLabel=destination,
             DistanceMeters=claims.DistanceMeters,DurationSeconds=claims.DurationSeconds,
             PickupCell=grid.Cell(claims.Pickup.Latitude,claims.Pickup.Longitude,dispatch.Value.H3Resolution),
-            Status=startDispatch?DispatchTripStatus.Searching:DispatchTripStatus.PendingDispatch,CreatedAt=now,UpdatedAt=now,DispatchAt=now,
+            Status=DispatchTripStatus.Searching,CreatedAt=now,UpdatedAt=now,DispatchAt=now,
             NextAttemptAt=now,SearchUntil=now.AddSeconds(dispatch.Value.SearchLifetimeSeconds),
         };
         trip.Fare=new TripFare {TripId=trip.Id,FareAmount=claims.Amount,PaymentMethod=DispatchPayment.Cash,PaymentStatus=TripPaymentStatus.Pending};

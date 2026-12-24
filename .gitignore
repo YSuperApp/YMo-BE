@@ -56,3 +56,6 @@ examples/
 !/tests/YMo.Driver.Tests/DriverSessionTests.cs
 !/docs/specs/persistent-driver-availability.md
 !/docs/handoffs/persistent-driver-availability.md
+!/tests/YMo.Driver.Tests/CustomerBookingDispatchTests.cs
+!/docs/specs/customer-booking-dispatch.md
+!/docs/handoffs/customer-booking-dispatch.md
