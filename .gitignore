@@ -59,3 +59,5 @@ examples/
 !/tests/YMo.Driver.Tests/CustomerBookingDispatchTests.cs
 !/docs/specs/customer-booking-dispatch.md
 !/docs/handoffs/customer-booking-dispatch.md
+!/tests/YMo.Driver.Tests/PickupRoutingDiagnosticsTests.cs
+!/docs/handoffs/pickup-routing-access.md

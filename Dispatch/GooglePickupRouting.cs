@@ -7,7 +7,8 @@ using YMo_BE.Helpers;
 
 namespace YMo_BE.Dispatch;
 
-public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOptions> settings) : IPickupRouting
+public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOptions> settings,
+    ILogger<GooglePickupRouting>? logger = null) : IPickupRouting
 {
     public async Task<IReadOnlyList<PickupRoute>> RoutesAsync(IReadOnlyList<DriverPresence> drivers, DispatchTrip trip, CancellationToken ct)
     {
@@ -25,11 +26,23 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 262144) throw Unavailable();
+            if (response.Content.Headers.ContentLength > 262144) throw Unavailable();
             await using var source = await response.Content.ReadAsStreamAsync(ct); using var buffer = new MemoryStream();
             var chunk = new byte[8192]; int count;
             while ((count = await source.ReadAsync(chunk, ct)) > 0)
             { if (buffer.Length + count > 262144) throw Unavailable(); await buffer.WriteAsync(chunk.AsMemory(0, count), ct); }
+            if (!response.IsSuccessStatusCode)
+            {
+                var category = "UPSTREAM_REJECTED";
+                try
+                {
+                    using var error = JsonDocument.Parse(buffer.ToArray());
+                    category = FailureCategory(error.RootElement);
+                }
+                catch (JsonException) { /* An upstream error body need not contain JSON. */ }
+                logger?.LogWarning("Pickup routing failed: Category={Category} HttpStatus={HttpStatus}", category, (int)response.StatusCode);
+                throw Unavailable();
+            }
             using var document = JsonDocument.Parse(buffer.ToArray());
             if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() > drivers.Count) throw Unavailable();
             List<PickupRoute> routes = []; HashSet<int> seen = [];
@@ -52,8 +65,48 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
             return routes;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or FormatException or OverflowException)
-        { throw Unavailable(); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unavailable(); }
+        {
+            logger?.LogWarning("Pickup routing failed: Category={Category}", ex is HttpRequestException ? "NETWORK_ERROR" : "INVALID_RESPONSE");
+            throw Unavailable();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning("Pickup routing failed: Category={Category}", "TIMEOUT");
+            throw Unavailable();
+        }
+    }
+    private static string FailureCategory(JsonElement root)
+    {
+        // Matrix failures can be wrapped in an array. Log only recognized reasons,
+        // never provider messages or metadata, which may contain private values.
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in root.EnumerateArray())
+            {
+                var category = FailureCategory(item);
+                if (category != "UPSTREAM_REJECTED") return category;
+            }
+            return "UPSTREAM_REJECTED";
+        }
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object ||
+            !error.TryGetProperty("details", out var details) || details.ValueKind != JsonValueKind.Array) return "UPSTREAM_REJECTED";
+        foreach (var detail in details.EnumerateArray())
+        {
+            if (detail.ValueKind != JsonValueKind.Object || !detail.TryGetProperty("reason", out var reason) || reason.ValueKind != JsonValueKind.String) continue;
+            var category = reason.GetString() switch {
+                "ACCESS_DENIED" => "ACCESS_DENIED",
+                "API_KEY_SERVICE_BLOCKED" => "API_NOT_ALLOWED",
+                "SERVICE_DISABLED" => "API_DISABLED",
+                "BILLING_DISABLED" => "BILLING_DISABLED",
+                "API_KEY_INVALID" => "KEY_INVALID",
+                "API_KEY_IP_ADDRESS_BLOCKED" => "SOURCE_IP_BLOCKED",
+                "API_KEY_HTTP_REFERRER_BLOCKED" => "SOURCE_REFERRER_BLOCKED",
+                "API_KEY_ANDROID_APP_BLOCKED" or "API_KEY_IOS_APP_BLOCKED" => "SOURCE_MOBILE_BLOCKED",
+                _ => null,
+            };
+            if (category is not null) return category;
+        }
+        return "UPSTREAM_REJECTED";
     }
     private static BusinessException Unavailable() => new("ROUTING_UNAVAILABLE", "Dịch vụ tính đường đi chưa sẵn sàng. Vui lòng thử lại.", 503);
 }
