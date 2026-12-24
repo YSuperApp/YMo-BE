@@ -448,6 +448,90 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.DriverNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DriverAccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<short>("Type")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("WalletTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("WithdrawalId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_DriverNotification_Unpublished")
+                        .HasFilter("\"PublishedAt\" IS NULL");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("TripId");
+
+                    b.HasIndex("WalletTransactionId");
+
+                    b.HasIndex("WithdrawalId");
+
+                    b.HasIndex("DriverAccountId", "CreatedAt")
+                        .HasDatabaseName("IX_DriverNotification_Unread")
+                        .HasFilter("\"ReadAt\" IS NULL AND \"DeletedAt\" IS NULL");
+
+                    b.HasIndex("DriverAccountId", "CreatedAt", "Id")
+                        .IsDescending(false, true, true)
+                        .HasFilter("\"DeletedAt\" IS NULL");
+
+                    b.ToTable("DriverNotification", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DriverNotification_Content", "length(btrim(\"Title\")) > 0 AND length(btrim(\"Body\")) > 0 AND length(btrim(\"IdempotencyKey\")) > 0");
+
+                            t.HasCheckConstraint("CK_DriverNotification_Time", "(\"ReadAt\" IS NULL OR \"ReadAt\" >= \"CreatedAt\") AND (\"ExpiresAt\" IS NULL OR \"ExpiresAt\" > \"CreatedAt\")");
+
+                            t.HasCheckConstraint("CK_DriverNotification_Type", "\"Type\" BETWEEN 1 AND 6");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -891,6 +975,30 @@ namespace YMo_BE.Migrations
                         .IsRequired();
 
                     b.Navigation("Driver");
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverNotification", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverAccount", null)
+                        .WithMany()
+                        .HasForeignKey("DriverAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Entities.DriverWalletTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("WalletTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Entities.DriverWithdrawal", null)
+                        .WithMany()
+                        .HasForeignKey("WithdrawalId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverProfile", b =>

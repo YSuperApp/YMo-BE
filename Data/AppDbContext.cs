@@ -6,6 +6,7 @@ namespace YMo_BE.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<DriverNotification> DriverNotifications => Set<DriverNotification>();
     public DbSet<DriverAccount> DriverAccounts => Set<DriverAccount>();
     public DbSet<DriverProfile> DriverProfiles => Set<DriverProfile>();
     public DbSet<DriverVehicle> DriverVehicles => Set<DriverVehicle>();

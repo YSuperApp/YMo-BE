@@ -37,3 +37,18 @@ examples/
 *.example.*
 
 *.user
+
+# Keep this feature's tests and handoff reviewable.
+!/tests/
+/tests/*
+!/tests/YMo.Driver.Tests/
+/tests/YMo.Driver.Tests/*
+!/tests/YMo.Driver.Tests/DriverNotificationTests.cs
+!/docs/
+/docs/*
+!/docs/specs/
+/docs/specs/*
+!/docs/specs/driver-notifications.md
+!/docs/handoffs/
+/docs/handoffs/*
+!/docs/handoffs/driver-notifications.md

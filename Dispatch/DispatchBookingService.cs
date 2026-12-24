@@ -69,6 +69,11 @@ public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, T
             if (assignment is not null) { assignment.Status = TripAssignmentStatus.Cancelled; assignment.CancelledBy = TripCancellationActor.Customer;
                 assignment.CancellationReason = trip.CancellationReason; assignment.EndedAt = now; assignment.UpdatedAt = now; }
             if (trip.Fare is {PaymentStatus: TripPaymentStatus.Pending} fare) fare.PaymentStatus = TripPaymentStatus.Cancelled;
+            if (assignment is not null)
+            {
+                var accountId = await db.DriverProfiles.Where(x => x.Id == assignment.DriverId).Select(x => x.AccountId).SingleAsync(ct);
+                YMo_BE.Services.DriverNotificationFactory.TripChanged(db, accountId, assignment, now);
+            }
         }
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         IReadOnlyList<Guid> recipients = [];

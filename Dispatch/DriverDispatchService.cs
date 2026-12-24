@@ -136,7 +136,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
 
     public async Task<DispatchTripResponse> TransitionAsync(Guid driverId, Guid tripId, DispatchTripStatus target, CancellationToken ct)
     {
-        var result = await drivers.WithDriverLockAsync(driverId, async _ => {
+        var result = await drivers.WithDriverLockAsync(driverId, async driver => {
             var trip = await LockTripAsync(tripId, ct);
             var assignment = trip.Assignments.Where(x => x.DriverId == driverId).OrderByDescending(x => x.AcceptedAt).FirstOrDefault();
             if (assignment is null) throw Missing();
@@ -164,6 +164,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
                 trip.SearchUntil = now.AddSeconds(Options.SearchLifetimeSeconds);
             }
+            YMo_BE.Services.DriverNotificationFactory.TripChanged(db, driver.Profile.AccountId, assignment, now);
             return (Response: Map(trip, assignment, target == DispatchTripStatus.Cancelled ? target : null), SessionId: assignment.DriverSessionId);
         }, ct);
         await NotifyAsync(driverId, ct);
