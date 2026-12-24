@@ -177,7 +177,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
 
     public async Task<bool> EligibleAsync(DriverAggregate d, DispatchTrip trip, CancellationToken ct)
     {
-        if (!Ready(d, clock.GetUtcNow()) || d.Vehicle!.VehicleType != trip.VehicleType || await BusyAsync(d.Profile.Id, ct)) return false;
+        if (!Ready(d, clock.GetUtcNow()) || !DispatchVehicleClass.Matches(trip, d.Vehicle) || await BusyAsync(d.Profile.Id, ct)) return false;
         if (trip.Assignments.Any(x => x.DriverId == d.Profile.Id && x.Status == TripAssignmentStatus.Cancelled)) return false;
         var p = await db.DriverTripPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.DriverId == d.Profile.Id, ct);
         if ((trip.ScheduledPickupAt is not null && p?.AcceptScheduledTrips == false) ||

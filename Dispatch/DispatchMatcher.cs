@@ -35,6 +35,7 @@ public sealed class DispatchMatcher(AppDbContext db, DriverDispatchService servi
             await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         }
         var seen = new HashSet<string>(); var candidates = new Dictionary<Guid, DriverPresence>();
+        var matchingVehicles = DispatchVehicleClass.Filter(db.DriverVehicles, trip);
         // Recompute pickup cell at the configured resolution; old stored requests remain valid after a config change.
         var pickup = grid.Cell(trip.PickupLatitude, trip.PickupLongitude, settings.Value.H3Resolution);
         for (var ring = 0; ring <= settings.Value.MaxSearchRing && candidates.Count < settings.Value.MaxCandidates; ring++)
@@ -46,7 +47,7 @@ public sealed class DispatchMatcher(AppDbContext db, DriverDispatchService servi
             var available = await inbox.AvailableAsync(fresh.Select(p => p.DriverId).ToArray(), tripId, ct);
             var ids = available.ToArray();
             var eligible = await db.DriverProfiles.AsNoTracking().Where(d => ids.Contains(d.Id) && d.IsOnline && d.Status == DriverStatus.Active &&
-                db.DriverVehicles.Any(v => v.DriverId == d.Id && v.Status == VehicleStatus.Approved && v.VehicleType == trip.VehicleType) &&
+                matchingVehicles.Any(v => v.DriverId == d.Id && v.Status == VehicleStatus.Approved) &&
                 !db.TripAssignments.Any(t => t.DriverId == d.Id && t.EndedAt == null) &&
                 !db.TripAssignments.Any(t => t.TripId == tripId && t.DriverId == d.Id && t.Status == TripAssignmentStatus.Cancelled) &&
                 !db.DriverTripPreferences.Any(p => p.DriverId == d.Id &&
