@@ -9,6 +9,43 @@ namespace YMo.Driver.Tests;
 
 public sealed class DriverSessionTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
+    [Fact] public async Task ActiveSessionReadsAuthoritativeCountAcrossMidnight()
+    {
+        var d = await postgres.SeedAsync(); var h = new SessionHarness(postgres); var session = await h.Start(d);
+        h.Trips.Completed = 10; h.Clock.Now = h.Clock.Now.AddDays(1);
+        var current = await h.Run(s => s.CurrentAsync(d.Profile.Id, default));
+        Assert.Equal(session.SessionId, current!.SessionId);
+        Assert.Equal(session.StartedAt, current.StartedAt);
+        Assert.Equal(10, current.CompletedTripCount);
+    }
+
+    [Fact] public async Task LiveStatsStayUnpersistedUntilStopAndNewSessionStartsAtZero()
+    {
+        var d = await postgres.SeedAsync(); var h = new SessionHarness(postgres); var session = await h.Start(d);
+        h.Trips.Completed = 10;
+        await h.Run(s => s.TripSettledAsync(d.Profile.Id, session.SessionId, default));
+        await h.Run(s => s.TripSettledAsync(d.Profile.Id, session.SessionId, default));
+        await using (var db = postgres.Context())
+        {
+            var stored = (await db.DriverSessions.FindAsync(session.SessionId))!;
+            Assert.Equal(0, stored.CompletedTripCount); Assert.Equal(0, stored.TotalOnlineSeconds);
+        }
+        Assert.Equal(10, (await h.Run(s => s.CurrentAsync(d.Profile.Id, default)))!.CompletedTripCount);
+        h.Clock.Now = h.Clock.Now.AddMinutes(30);
+        var stopped = await h.Run(s => s.StopAsync(d.Profile.Id, new(session.SessionId), default));
+        Assert.Equal(10, stopped.CompletedTripCount); Assert.Equal(1800, stopped.TotalOnlineSeconds);
+        h.Trips.Completed = 0;
+        var challenge = h.Verification.Begin(d.Profile.Id, d.Vehicle!.Id, h.Clock.Now);
+        var proof = h.Verification.Verify(d.Profile.Id, challenge.RequestId,
+            new(d.Profile.Id, challenge.RequestId, "new-session-" + Guid.NewGuid(), h.Clock.Now, true, true), h.Clock.Now);
+        var next = await h.Run(s => s.StartAsync(d.Profile.Id, new(proof.RequestId, proof.VerificationToken), default));
+        Assert.NotEqual(session.SessionId, next.SessionId);
+        Assert.Equal(h.Clock.Now, next.StartedAt);
+        Assert.Equal(0, next.CompletedTripCount); Assert.Equal(0, next.TotalOnlineSeconds);
+        await h.Run(s => s.TripSettledAsync(d.Profile.Id, session.SessionId, default));
+        Assert.Equal(0, (await h.Run(s => s.CurrentAsync(d.Profile.Id, default)))!.CompletedTripCount);
+    }
+
     [Theory]
     [InlineData(DriverStatus.Draft, VehicleStatus.Approved)]
     [InlineData(DriverStatus.Suspended, VehicleStatus.Approved)]

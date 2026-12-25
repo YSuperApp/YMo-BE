@@ -51,9 +51,19 @@ public sealed class DispatchServiceTests(PostgresFixture postgres) : IClassFixtu
         await h.Run(s => s.TransitionAsync(d.DriverId, trip.Id, DispatchTripStatus.InProgress, default));
         await h.Run(s => s.TransitionAsync(d.DriverId, trip.Id, DispatchTripStatus.Completed, default));
         await using var db = postgres.Context(); var gateway = new DatabaseDriverTripGateway(db);
+        h.Sessions.TripOverride = gateway;
+        await h.Run(s => s.TransitionAsync(d.DriverId, trip.Id, DispatchTripStatus.Completed, default));
+        var live = await h.Sessions.Run(s => s.CurrentAsync(d.DriverId, default));
+        Assert.Equal(1, live!.CompletedTripCount);
+        var online = await db.DriverSessions.AsNoTracking().SingleAsync(x => x.Id == d.SessionId);
+        Assert.Equal(0, online.CompletedTripCount); Assert.Equal(0, online.TotalOnlineSeconds);
         var snapshot = await gateway.ReadSessionAsync(d.DriverId, d.SessionId, default);
         Assert.False(snapshot.HasInProgressTrip); Assert.Equal(1, snapshot.CompletedTripCount);
         Assert.Equal(1, await gateway.CountCompletedInPeriodAsync(d.DriverId, TestData.Now.AddDays(-1), TestData.Now.AddDays(1), default));
+        var stopped = await h.Sessions.Run(s => s.StopAsync(d.DriverId, new(d.SessionId), default));
+        Assert.Equal(1, stopped.CompletedTripCount);
+        var saved = await db.DriverSessions.AsNoTracking().SingleAsync(x => x.Id == d.SessionId);
+        Assert.Equal(1, saved.CompletedTripCount); Assert.NotNull(saved.EndedAt);
     }
     [Fact] public async Task NewPreferencesStaleGpsAndLeavingSearchAreaInvalidateAnOffer()
     {
