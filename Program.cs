@@ -87,12 +87,14 @@ builder.Services.AddSingleton<IDriverPresenceStore>(sp => sp.GetRequiredService<
 builder.Services.AddSingleton<IDriverTripInbox, RedisDriverTripInbox>();
 builder.Services.AddScoped<DriverDispatchService>();
 builder.Services.AddScoped<DispatchDemandService>();
+builder.Services.AddScoped<DriverTripRouteService>();
 builder.Services.AddScoped<DispatchBookingService>();
 builder.Services.AddScoped<DispatchMatcher>();
 builder.Services.AddScoped<IDispatchEvents, SignalRDispatchEvents>();
 builder.Services.AddHttpClient<GooglePickupRouting>(http => http.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddScoped<IPickupRouting>(sp => sp.GetRequiredService<GooglePickupRouting>());
+builder.Services.AddScoped<IActiveTripRouting>(sp => sp.GetRequiredService<GooglePickupRouting>());
 builder.Services.AddHostedService<DispatchWorker>();
 var faceProvider = builder.Configuration["DriverFace:Provider"] ?? "Unavailable";
 if (!faceProvider.Equals("Unavailable", StringComparison.OrdinalIgnoreCase) && !faceProvider.Equals("SelfHosted", StringComparison.OrdinalIgnoreCase))
@@ -118,6 +120,8 @@ builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("driver-trip-route", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("driver-location", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
         new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("booking", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown", _ =>

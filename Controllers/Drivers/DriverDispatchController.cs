@@ -18,6 +18,9 @@ public sealed class DriverDispatchController(DriverDispatchService dispatch) : C
     { await dispatch.RemoveLocationAsync(User.DriverId(), sessionId, ct); return NoContent(); }
     [HttpGet("state")]
     public Task<DriverDispatchState> State(CancellationToken ct) => dispatch.StateAsync(User.DriverId(), ct);
+    [HttpPost("trips/{id:guid}/route"), EnableRateLimiting("driver-trip-route")]
+    public Task<DriverTripRouteResponse> Route(Guid id, DriverTripRouteInput input,
+        [FromServices] DriverTripRouteService routes, CancellationToken ct) => routes.ReadAsync(User.DriverId(), id, input, ct);
     [HttpGet("demand")]
     public Task<DispatchDemandResponse> Demand([FromQuery, BindRequired] double latitude, [FromQuery, BindRequired] double longitude,
         [FromServices] DispatchDemandService demand, CancellationToken ct) => demand.ReadAsync(User.DriverId(), latitude, longitude, ct);
