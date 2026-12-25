@@ -90,10 +90,10 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     {
         var session = await repository.CurrentSessionAsync(driverId, ct);
         if (session is null) return null;
-        return Map(session);
+        return await MapCurrentAsync(session, ct);
     }
     public async Task<DriverSessionResponse> GetAsync(Guid driverId, Guid sessionId, CancellationToken ct) =>
-        Map(await repository.FindSessionAsync(driverId, sessionId, ct) ?? throw NotFound());
+        await MapCurrentAsync(await repository.FindSessionAsync(driverId, sessionId, ct) ?? throw NotFound(), ct);
     public async Task<PageResult<DriverSessionResponse>> HistoryAsync(Guid driverId, PageQuery query, CancellationToken ct)
     {
         if (query.Page < 1 || query.PageSize is < 1 or > 100 || (long)(query.Page - 1) * query.PageSize > int.MaxValue)
@@ -134,6 +134,11 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     {
         var session = await repository.FindSessionAsync(driverId, sessionId, ct) ?? throw NotFound();
         if (session.Status == SessionStatus.Closing) await FinalizeAsync(driverId, sessionId, ct);
+        else if (session.Status == SessionStatus.Active && session.EndedAt is null)
+        {
+            var response = await MapCurrentAsync(session, ct);
+            await PublishAsync(session, ct, completedTripCount: response.CompletedTripCount);
+        }
     }
     public async Task SuspendAsync(Guid driverId, CancellationToken ct)
     {
@@ -193,13 +198,22 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         if (challenge.ReferenceKey is not null && challenge.ReferenceKey != driver.Profile.AvatarUrl)
             throw new BusinessException("FACE_REFERENCE_CHANGED", "Ảnh chân dung đã thay đổi. Vui lòng bắt đầu xác minh lại.", 409);
     }
-    private async Task<DriverSessionResponse> PublishAsync(DriverSession session, CancellationToken ct, string? pendingReason = null)
+    private async Task<DriverSessionResponse> PublishAsync(DriverSession session, CancellationToken ct, string? pendingReason = null, int? completedTripCount = null)
     {
         var response = Map(session);
         if (pendingReason is not null) response = response with { PendingReason = pendingReason };
+        if (completedTripCount is not null) response = response with { CompletedTripCount = completedTripCount.Value };
         try { await events.ChangedAsync(session.DriverId, response, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Session notification failed ({ErrorType})", ex.GetType().Name); }
         return response;
+    }
+    private async Task<DriverSessionResponse> MapCurrentAsync(DriverSession session, CancellationToken ct)
+    {
+        var response = Map(session);
+        if (session.Status != SessionStatus.Active || session.EndedAt is not null) return response;
+        var snapshot = await trips.ReadSessionAsync(session.DriverId, session.Id, ct);
+        if (snapshot.CompletedTripCount < 0) throw new BusinessException("TRIP_SNAPSHOT_INVALID", "Dữ liệu tổng kết chuyến không hợp lệ.", 503);
+        return response with { CompletedTripCount = snapshot.CompletedTripCount };
     }
     private static DriverSessionResponse Map(DriverSession s) => new(s.Id, s.StartedAt, s.EndedAt,
         s.EndedAt is null && s.Status == SessionStatus.Active && s.Driver.IsOnline, s.Status,

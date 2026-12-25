@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using YMo_BE.Dispatch;
+using YMo_BE.DTOs;
 using YMo_BE.Helpers;
+using YMo_BE.Services;
 
 namespace YMo_BE.Controllers.Drivers;
 
@@ -18,6 +20,12 @@ public sealed class DriverDispatchController(DriverDispatchService dispatch) : C
     { await dispatch.RemoveLocationAsync(User.DriverId(), sessionId, ct); return NoContent(); }
     [HttpGet("state")]
     public Task<DriverDispatchState> State(CancellationToken ct) => dispatch.StateAsync(User.DriverId(), ct);
+    [HttpGet("income/today")]
+    public Task<DriverDailyIncomeResponse> TodayIncome(
+        [FromServices] DriverIncomeService income, CancellationToken ct) => income.TodayAsync(User.DriverId(), ct);
+    [HttpGet("trips/history")]
+    public Task<DriverTripHistoryResponse> History([FromQuery] DriverTripHistoryInput input,
+        [FromServices] DriverTripHistoryService history, CancellationToken ct) => history.ReadAsync(User.DriverId(), input, ct);
     [HttpPost("trips/{id:guid}/route"), EnableRateLimiting("driver-trip-route")]
     public Task<DriverTripRouteResponse> Route(Guid id, DriverTripRouteInput input,
         [FromServices] DriverTripRouteService routes, CancellationToken ct) => routes.ReadAsync(User.DriverId(), id, input, ct);

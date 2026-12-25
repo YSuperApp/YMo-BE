@@ -73,3 +73,5 @@ examples/
 !/tests/YMo.Driver.Tests/PickupRoutingFallbackTests.cs
 !/docs/specs/pickup-route-fallback.md
 !/docs/handoffs/pickup-route-fallback.md
+!/tests/YMo.Driver.Tests/DriverIncomeTests.cs
+!/tests/YMo.Driver.Tests/DriverTripHistoryTests.cs
