@@ -57,9 +57,9 @@ public sealed class DriverWalletTransactionConfiguration : IEntityTypeConfigurat
     public void Configure(EntityTypeBuilder<DriverWalletTransaction> b)
     {
         b.ToTable("DriverWalletTransaction", t => {
-            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"HeldBalanceAfter\" >= 0");
+            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 6 AND \"Amount\" > 0 AND \"HeldBalanceAfter\" >= 0");
             t.HasCheckConstraint("CK_DriverWalletTransaction_Required", "length(btrim(\"IdempotencyKey\")) > 0 AND length(btrim(\"Description\")) > 0");
-            t.HasCheckConstraint("CK_DriverWalletTransaction_Reference", "(\"Type\" IN (3,4,5) AND \"WithdrawalId\" IS NOT NULL AND \"TripId\" IS NULL) OR (\"Type\" IN (1,2) AND \"WithdrawalId\" IS NULL AND (\"Type\" <> 1 OR \"TripId\" IS NOT NULL))");
+            t.HasCheckConstraint("CK_DriverWalletTransaction_Reference", "(\"TopUpId\" IS NULL AND ((\"Type\" IN (3,4,5) AND \"WithdrawalId\" IS NOT NULL AND \"TripId\" IS NULL) OR (\"Type\" IN (1,2) AND \"WithdrawalId\" IS NULL AND (\"Type\" <> 1 OR \"TripId\" IS NOT NULL)))) OR (\"Type\" = 6 AND \"TopUpId\" IS NOT NULL AND \"TripId\" IS NULL AND \"WithdrawalId\" IS NULL)");
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
@@ -70,6 +70,8 @@ public sealed class DriverWalletTransactionConfiguration : IEntityTypeConfigurat
             .HasPrincipalKey(x => new {x.Id, x.WalletId}).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<DispatchTrip>().WithMany().HasForeignKey(x => x.TripId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.IdempotencyKey).IsUnique();
+        b.HasOne<DriverWalletTopUp>().WithMany().HasForeignKey(x => x.TopUpId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.TopUpId).IsUnique();
         b.HasIndex(x => new {x.WalletId, x.CreatedAt, x.Id}).IsDescending(false, true, true);
         b.Property(x => x.Amount).HasPrecision(18, 0);
         b.Property(x => x.BalanceAfter).HasPrecision(18, 0);

@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DriverTripPreferences> DriverTripPreferences => Set<DriverTripPreferences>();
     public DbSet<DriverBank> DriverBanks => Set<DriverBank>();
     public DbSet<DriverWallet> DriverWallets => Set<DriverWallet>();
+    public DbSet<DriverWalletTopUp> DriverWalletTopUps => Set<DriverWalletTopUp>();
     public DbSet<DriverWalletTransaction> DriverWalletTransactions => Set<DriverWalletTransaction>();
     public DbSet<DriverWithdrawal> DriverWithdrawals => Set<DriverWithdrawal>();
     public DbSet<DispatchTrip> DispatchTrips => Set<DispatchTrip>();
@@ -28,6 +29,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     {
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasSequence<long>("DispatchTripCodeSequence");
+        modelBuilder.HasSequence<long>("DriverTopUpOrderCodeSequence").StartsAt(1000000000000).HasMax(9007199254740991);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
 }

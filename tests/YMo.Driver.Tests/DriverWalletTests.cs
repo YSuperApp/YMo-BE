@@ -75,7 +75,7 @@ public sealed class DriverWalletTests
         Assert.Equal(DateTimeOffset.Parse("2026-12-22T17:00:00Z", CultureInfo.InvariantCulture), filter.From);
         Assert.Equal(filter.From!.Value.AddDays(1), filter.Until);
         Assert.Equal(20, filter.PageSize);
-        Assert.Equal(new[] {DriverWalletTransactionType.TripIncome, DriverWalletTransactionType.WithdrawalRelease}, filter.Types);
+        Assert.Equal(new[] {DriverWalletTransactionType.TripIncome, DriverWalletTransactionType.WithdrawalRelease, DriverWalletTransactionType.TopUp}, filter.Types);
     }
 
     [Fact]

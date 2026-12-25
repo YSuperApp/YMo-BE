@@ -24,6 +24,10 @@ namespace YMo_BE.Migrations
 
             modelBuilder.HasSequence("DispatchTripCodeSequence");
 
+            modelBuilder.HasSequence("DriverTopUpOrderCodeSequence")
+                .StartsAt(1000000000000L)
+                .HasMax(9007199254740991L);
+
             modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
                 {
                     b.Property<Guid>("Id")
@@ -900,6 +904,57 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.DriverWalletTopUp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("OrderCode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValueSql("nextval('\"DriverTopUpOrderCodeSequence\"')");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("Id", "DriverId");
+
+                    b.HasIndex("OrderCode")
+                        .IsUnique();
+
+                    b.HasIndex("DriverId", "CreatedAt");
+
+                    b.HasIndex("DriverId", "RequestId")
+                        .IsUnique();
+
+                    b.ToTable("DriverWalletTopUp", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DriverWalletTopUp_Amount", "\"Amount\" BETWEEN 2000 AND 999999999 AND \"OrderCode\" BETWEEN 1000000000000 AND 9007199254740991");
+
+                            t.HasCheckConstraint("CK_DriverWalletTopUp_Status", "(\"Status\" = 'Paid' AND \"PaidAt\" IS NOT NULL) OR (\"Status\" IN ('Pending','Cancelled','Expired') AND \"PaidAt\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverWalletTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -940,6 +995,9 @@ namespace YMo_BE.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
 
+                    b.Property<Guid?>("TopUpId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("TripId")
                         .HasColumnType("uuid");
 
@@ -960,6 +1018,9 @@ namespace YMo_BE.Migrations
                     b.HasIndex("Sequence")
                         .IsUnique();
 
+                    b.HasIndex("TopUpId")
+                        .IsUnique();
+
                     b.HasIndex("TripId");
 
                     b.HasIndex("WithdrawalId", "WalletId");
@@ -969,11 +1030,11 @@ namespace YMo_BE.Migrations
 
                     b.ToTable("DriverWalletTransaction", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DriverWalletTransaction_Reference", "(\"Type\" IN (3,4,5) AND \"WithdrawalId\" IS NOT NULL AND \"TripId\" IS NULL) OR (\"Type\" IN (1,2) AND \"WithdrawalId\" IS NULL AND (\"Type\" <> 1 OR \"TripId\" IS NOT NULL))");
+                            t.HasCheckConstraint("CK_DriverWalletTransaction_Reference", "(\"TopUpId\" IS NULL AND ((\"Type\" IN (3,4,5) AND \"WithdrawalId\" IS NOT NULL AND \"TripId\" IS NULL) OR (\"Type\" IN (1,2) AND \"WithdrawalId\" IS NULL AND (\"Type\" <> 1 OR \"TripId\" IS NOT NULL)))) OR (\"Type\" = 6 AND \"TopUpId\" IS NOT NULL AND \"TripId\" IS NULL AND \"WithdrawalId\" IS NULL)");
 
                             t.HasCheckConstraint("CK_DriverWalletTransaction_Required", "length(btrim(\"IdempotencyKey\")) > 0 AND length(btrim(\"Description\")) > 0");
 
-                            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"HeldBalanceAfter\" >= 0");
+                            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 6 AND \"Amount\" > 0 AND \"HeldBalanceAfter\" >= 0");
                         });
                 });
 
@@ -1200,8 +1261,22 @@ namespace YMo_BE.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.DriverWalletTopUp", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverWalletTransaction", b =>
                 {
+                    b.HasOne("YMo_BE.Entities.DriverWalletTopUp", null)
+                        .WithMany()
+                        .HasForeignKey("TopUpId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
                         .WithMany()
                         .HasForeignKey("TripId")

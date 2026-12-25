@@ -70,6 +70,11 @@ builder.Services.AddScoped<IDriverBankRepository, DriverBankRepository>();
 builder.Services.AddScoped<DriverBankService>();
 builder.Services.AddScoped<IDriverWalletRepository, DriverWalletRepository>();
 builder.Services.AddScoped<DriverWalletService>();
+builder.Services.AddOptions<PayOsOptions>().BindConfiguration("PayOs")
+    .Validate(o => !o.Enabled || o.IsConfigured(), "Cần cấu hình PayOs ClientId, ApiKey, ChecksumKey và PublicBaseUrl HTTPS.").ValidateOnStart();
+builder.Services.AddHttpClient<IPayOsGateway, PayOsGateway>(http => http.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler {AllowAutoRedirect = false}).RemoveAllLoggers();
+builder.Services.AddScoped<DriverTopUpService>();
 builder.Services.AddScoped<DriverTripWalletSettlement>();
 builder.Services.AddScoped<DriverIncomeService>();
 builder.Services.AddScoped<DriverTripHistoryService>();
@@ -128,6 +133,8 @@ builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
 builder.Services.AddRateLimiter(o => {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("driver-top-up", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions {PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0}));
     o.AddPolicy("driver-trip-route", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
         new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.AddPolicy("driver-location", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
