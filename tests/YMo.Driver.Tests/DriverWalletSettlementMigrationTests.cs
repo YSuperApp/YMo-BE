@@ -49,9 +49,8 @@ public sealed class DriverWalletSettlementMigrationTests
             db.DriverWallets.Add(wallet); await db.SaveChangesAsync();
             if (snapshot)
             {
-                db.DriverWalletTransactions.Add(new() {WalletId = wallet.Id, Type = DriverWalletTransactionType.PlatformFee,
-                    Amount = 1, BalanceAfter = -1, IdempotencyKey = "debt-snapshot", Description = "Debt snapshot"});
-                await db.SaveChangesAsync();
+                // This fixture intentionally targets the pre-top-up schema; do not use today's ledger entity columns.
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"DriverWalletTransaction\" (\"Id\", \"WalletId\", \"Type\", \"Amount\", \"BalanceAfter\", \"HeldBalanceAfter\", \"IdempotencyKey\", \"Description\") VALUES ({Guid.NewGuid()}, {wallet.Id}, 2, 1, -1, 0, {"debt-snapshot"}, {"Debt snapshot"})");
             }
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(Previous));
             Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);

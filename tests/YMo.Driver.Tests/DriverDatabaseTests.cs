@@ -34,7 +34,7 @@ public sealed class DriverDatabaseTests(PostgresFixture postgres) : IClassFixtur
         await using var reader = await command.ExecuteReaderAsync(); var names = new List<string>();
         while (await reader.ReadAsync()) names.Add(reader.GetString(0));
         Assert.Equal(new[] { "DispatchTrips", "DriverAccounts", "DriverBank", "DriverDocuments", "DriverNotification", "DriverProfiles", "DriverPushDelivery", "DriverPushDevice", "DriverSessions",
-            "DriverTripPreferences", "DriverVehicles", "DriverWallet", "DriverWalletTransaction", "DriverWithdrawal",
+            "DriverTripPreferences", "DriverVehicles", "DriverWallet", "DriverWalletTopUp", "DriverWalletTransaction", "DriverWithdrawal",
             "FareRateTiers", "TripAssignments", "TripFare" }, names);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }

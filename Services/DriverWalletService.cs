@@ -31,7 +31,7 @@ public sealed class DriverWalletService(IDriverWalletRepository repository)
             until = from.Value.AddDays(1);
         }
         DriverWalletTransactionType[]? types = input.Direction switch {
-            "in" => [DriverWalletTransactionType.TripIncome, DriverWalletTransactionType.WithdrawalRelease],
+            "in" => [DriverWalletTransactionType.TripIncome, DriverWalletTransactionType.WithdrawalRelease, DriverWalletTransactionType.TopUp],
             "out" => [DriverWalletTransactionType.PlatformFee, DriverWalletTransactionType.WithdrawalHold, DriverWalletTransactionType.WithdrawalPaid],
             _ => null
         };
@@ -40,7 +40,7 @@ public sealed class DriverWalletService(IDriverWalletRepository repository)
     public static DriverWalletTransactionResponse Map(DriverWalletTransaction entry, string? tripCode = null)
     {
         var available = entry.Type switch {
-            DriverWalletTransactionType.TripIncome or DriverWalletTransactionType.WithdrawalRelease => entry.Amount,
+            DriverWalletTransactionType.TripIncome or DriverWalletTransactionType.WithdrawalRelease or DriverWalletTransactionType.TopUp => entry.Amount,
             DriverWalletTransactionType.PlatformFee or DriverWalletTransactionType.WithdrawalHold => -entry.Amount,
             _ => 0
         };
@@ -50,7 +50,7 @@ public sealed class DriverWalletService(IDriverWalletRepository repository)
             _ => 0
         };
         return new(entry.Id, entry.Type, Money(entry.Amount), Money(available), Money(held), Money(entry.BalanceAfter),
-            Money(entry.HeldBalanceAfter), entry.TripId, entry.WithdrawalId, entry.Description, entry.CreatedAt, tripCode);
+            Money(entry.HeldBalanceAfter), entry.TripId, entry.WithdrawalId, entry.Description, entry.CreatedAt, tripCode, entry.TopUpId);
     }
     private static BusinessException InvalidFilter() => new("WALLET_FILTER_INVALID", "Bộ lọc lịch sử giao dịch không hợp lệ.", 400);
 }

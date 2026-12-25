@@ -13,6 +13,11 @@ x-backend-environment: &backend-environment
   DriverFace__ServiceToken: ${DriverFace__ServiceToken:-}
   DriverTrips__Provider: ${DriverTrips__Provider:-Database}
   DriverPush__Enabled: ${DriverPush__Enabled:-false}
+  PayOs__Enabled: ${PayOs__Enabled:-false}
+  PayOs__ClientId: ${PayOs__ClientId:-}
+  PayOs__ApiKey: ${PayOs__ApiKey:-}
+  PayOs__ChecksumKey: ${PayOs__ChecksumKey:-}
+  PayOs__PublicBaseUrl: ${PayOs__PublicBaseUrl:-}
   DriverPush__AccessToken: ${DriverPush__AccessToken:-}
   Dispatch__Enabled: ${Dispatch__Enabled:-false}
   Dispatch__RedisConnection: redis:6379,abortConnect=false
