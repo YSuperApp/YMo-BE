@@ -80,3 +80,5 @@ examples/
 !/tests/YMo.Driver.Tests/DriverWalletSettlementMigrationTests.cs
 !/docs/specs/driver-wallet-trip-settlement.md
 !/docs/handoffs/driver-wallet-trip-settlement.md
+!/tests/YMo.Driver.Tests/DriverPushTests.cs
+!/tests/YMo.Driver.Tests/DriverPushDeliveryTests.cs

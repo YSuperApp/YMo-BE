@@ -41,7 +41,7 @@ public sealed class DriverWalletSettlementMigrationTests
     [InlineData(true)]
     public async Task Downgrade_refuses_negative_available_balance_or_historical_snapshot(bool snapshot)
     {
-        var pg = new PostgresFixture(); await pg.InitializeAsync();
+        var pg = new PostgresFixture {TargetMigration = "20261225042154_AddDriverTripWalletSettlement"}; await pg.InitializeAsync();
         try
         {
             var driver = await pg.SeedAsync(); await using var db = pg.Context();
@@ -55,7 +55,7 @@ public sealed class DriverWalletSettlementMigrationTests
             }
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.GetService<IMigrator>().MigrateAsync(Previous));
             Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
-            Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+            Assert.Contains("20261225042154_AddDriverTripWalletSettlement", await db.Database.GetAppliedMigrationsAsync());
         }
         finally {await pg.DisposeAsync();}
     }

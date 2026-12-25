@@ -77,6 +77,11 @@ builder.Services.AddScoped<DriverNotificationRepository>();
 builder.Services.AddScoped<DriverNotificationService>();
 builder.Services.AddScoped<IDriverNotificationEvents, SignalRDriverNotificationEvents>();
 builder.Services.AddHostedService<DriverNotificationPublisher>();
+builder.Services.Configure<DriverPushOptions>(builder.Configuration.GetSection("DriverPush"));
+builder.Services.AddScoped<DriverPushService>();
+builder.Services.AddScoped<DriverPushDeliveryService>();
+builder.Services.AddHttpClient<IDriverPushTransport, ExpoDriverPushTransport>(http => http.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHostedService<DriverPushWorker>();
 builder.Services.AddOptions<DispatchOptions>().BindConfiguration("Dispatch")
     .Validate(o => o.H3Resolution is >= 7 and <= 10 && o.MaxSearchRing is >= 0 and <= 8 && o.MaxCandidates is >= 1 and <= 25 &&
         o.PresenceLifetimeSeconds is >= 15 and <= 60 && o.OfferLifetimeSeconds is >= 10 and <= 60 &&
