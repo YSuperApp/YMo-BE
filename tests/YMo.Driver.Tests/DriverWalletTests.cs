@@ -124,10 +124,10 @@ public sealed class DriverWalletTests
             RequestedDriver = driverId;
             return Task.FromResult(Wallet?.DriverId == driverId ? Wallet : null);
         }
-        public Task<(IReadOnlyList<DriverWalletTransaction> Items, int TotalCount)> HistoryAsync(Guid driverId, DriverWalletHistoryFilter filter, CancellationToken ct)
+        public Task<(IReadOnlyList<DriverWalletHistoryEntry> Items, int TotalCount)> HistoryAsync(Guid driverId, DriverWalletHistoryFilter filter, CancellationToken ct)
         {
             RequestedDriver = driverId;
-            return Task.FromResult(((IReadOnlyList<DriverWalletTransaction>)Array.Empty<DriverWalletTransaction>(), 0));
+            return Task.FromResult(((IReadOnlyList<DriverWalletHistoryEntry>)Array.Empty<DriverWalletHistoryEntry>(), 0));
         }
     }
 

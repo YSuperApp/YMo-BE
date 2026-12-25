@@ -19,14 +19,19 @@ public sealed class DriverWalletRepository(AppDbContext db) : IDriverWalletRepos
         await RequireDriverAsync(driverId, ct);
         return await db.DriverWallets.AsNoTracking().SingleOrDefaultAsync(x => x.DriverId == driverId, ct);
     }
-    public async Task<(IReadOnlyList<DriverWalletTransaction> Items, int TotalCount)> HistoryAsync(Guid driverId, DriverWalletHistoryFilter filter, CancellationToken ct)
+    public async Task<(IReadOnlyList<DriverWalletHistoryEntry> Items, int TotalCount)> HistoryAsync(Guid driverId, DriverWalletHistoryFilter filter, CancellationToken ct)
     {
         await RequireDriverAsync(driverId, ct);
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var query = HistoryQuery(db, driverId, filter);
         var count = await query.CountAsync(ct);
-        var items = await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id)
-            .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize).ToArrayAsync(ct);
+        var history = from entry in query
+                      join trip in db.DispatchTrips on entry.TripId equals (Guid?)trip.Id into trips
+                      from trip in trips.DefaultIfEmpty()
+                      select new {Entry = entry, TripCode = trip == null ? null : trip.TripCode};
+        var items = await history.OrderByDescending(x => x.Entry.CreatedAt).ThenByDescending(x => x.Entry.Sequence)
+            .Skip((filter.Page - 1) * filter.PageSize).Take(filter.PageSize)
+            .Select(x => new DriverWalletHistoryEntry(x.Entry, x.TripCode)).ToArrayAsync(ct);
         await snapshot.CommitAsync(ct);
         return (items, count);
     }

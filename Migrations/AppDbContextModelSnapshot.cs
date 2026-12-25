@@ -144,10 +144,6 @@ namespace YMo_BE.Migrations
                         .IsUnique()
                         .HasFilter("\"BookingQuoteNonce\" IS NOT NULL");
 
-                    b.HasIndex(new[] { "CustomerIssuer", "CustomerSubject" }, "UX_DispatchTrips_ActiveCustomerBooking")
-                        .IsUnique()
-                        .HasFilter("\"BookingQuoteNonce\" IS NOT NULL AND \"Status\" IN (0,1,3,7)");
-
                     b.HasIndex("TripCode")
                         .IsUnique();
 
@@ -160,13 +156,17 @@ namespace YMo_BE.Migrations
                     b.HasIndex("CustomerIssuer", "CustomerSubject", "RequestId")
                         .IsUnique();
 
+                    b.HasIndex(new[] { "CustomerIssuer", "CustomerSubject" }, "UX_DispatchTrips_ActiveCustomerBooking")
+                        .IsUnique()
+                        .HasFilter("\"BookingQuoteNonce\" IS NOT NULL AND \"Status\" IN (0,1,3,7)");
+
                     b.ToTable("DispatchTrips", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DispatchTrips_CustomerBooking", "(\"BookingQuoteNonce\" IS NULL AND \"BookingRequestHash\" IS NULL AND \"BookingTariffVersion\" IS NULL AND \"SeatCount\" IS NULL AND \"BookingVersion\" = 0 AND \"Status\" <> 7) OR (\"BookingQuoteNonce\" IS NOT NULL AND \"BookingRequestHash\" IS NOT NULL AND char_length(\"BookingRequestHash\") = 64 AND \"BookingTariffVersion\" IS NOT NULL AND \"BookingVersion\" >= 1 AND \"SeatCount\" IS NOT NULL AND ((\"VehicleType\" = 1 AND \"SeatCount\" = 0) OR (\"VehicleType\" = 2 AND \"SeatCount\" IN (4,7))) AND \"DistanceMeters\" IS NOT NULL AND \"DistanceMeters\" > 0 AND \"DurationSeconds\" IS NOT NULL AND \"DurationSeconds\" > 0)");
-
                             t.HasCheckConstraint("CK_DispatchTrips_CancelledBy", "\"CancelledBy\" IS NULL OR \"CancelledBy\" BETWEEN 1 AND 4");
 
                             t.HasCheckConstraint("CK_DispatchTrips_Coordinates", "\"PickupLatitude\" BETWEEN -90 AND 90 AND \"PickupLongitude\" BETWEEN -180 AND 180 AND \"DestinationLatitude\" BETWEEN -90 AND 90 AND \"DestinationLongitude\" BETWEEN -180 AND 180");
+
+                            t.HasCheckConstraint("CK_DispatchTrips_CustomerBooking", "(\"BookingQuoteNonce\" IS NULL AND \"BookingRequestHash\" IS NULL AND \"BookingTariffVersion\" IS NULL AND \"SeatCount\" IS NULL AND \"BookingVersion\" = 0 AND \"Status\" <> 7) OR (\"BookingQuoteNonce\" IS NOT NULL AND \"BookingRequestHash\" IS NOT NULL AND char_length(\"BookingRequestHash\") = 64 AND \"BookingTariffVersion\" IS NOT NULL AND \"BookingVersion\" >= 1 AND \"SeatCount\" IS NOT NULL AND ((\"VehicleType\" = 1 AND \"SeatCount\" = 0) OR (\"VehicleType\" = 2 AND \"SeatCount\" IN (4,7))) AND \"DistanceMeters\" IS NOT NULL AND \"DistanceMeters\" > 0 AND \"DurationSeconds\" IS NOT NULL AND \"DurationSeconds\" > 0)");
 
                             t.HasCheckConstraint("CK_DispatchTrips_Distance", "(\"DistanceMeters\" IS NULL OR \"DistanceMeters\" >= 0) AND (\"DurationSeconds\" IS NULL OR \"DurationSeconds\" >= 0)");
 
@@ -215,8 +215,9 @@ namespace YMo_BE.Migrations
 
                     b.ToTable("FareRateTiers", null, t =>
                         {
-                            t.HasCheckConstraint("CK_FareRateTiers_SeatCount", "\"VehicleType\" = 1 AND \"SeatCount\" = 0 OR \"VehicleType\" = 2 AND \"SeatCount\" IN (0,4,7)");
                             t.HasCheckConstraint("CK_FareRateTiers_Bounds", "\"VehicleType\" IN (1,2) AND \"FromDistanceMeters\" >= 0 AND (\"ToDistanceMeters\" IS NULL OR \"ToDistanceMeters\" > \"FromDistanceMeters\") AND \"PricePerKm\" >= 0");
+
+                            t.HasCheckConstraint("CK_FareRateTiers_SeatCount", "\"VehicleType\" = 1 AND \"SeatCount\" = 0 OR \"VehicleType\" = 2 AND \"SeatCount\" IN (0,4,7)");
                         });
                 });
 
@@ -812,7 +813,7 @@ namespace YMo_BE.Migrations
 
                     b.ToTable("DriverWallet", null, t =>
                         {
-                            t.HasCheckConstraint("CK_DriverWallet_Balances", "\"Balance\" >= 0 AND \"HeldBalance\" >= 0");
+                            t.HasCheckConstraint("CK_DriverWallet_Balances", "\"HeldBalance\" >= 0");
 
                             t.HasCheckConstraint("CK_DriverWallet_Times", "\"UpdatedAt\" >= \"CreatedAt\"");
                         });
@@ -852,6 +853,12 @@ namespace YMo_BE.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
                     b.Property<Guid?>("TripId")
                         .HasColumnType("uuid");
 
@@ -869,6 +876,9 @@ namespace YMo_BE.Migrations
                     b.HasIndex("IdempotencyKey")
                         .IsUnique();
 
+                    b.HasIndex("Sequence")
+                        .IsUnique();
+
                     b.HasIndex("TripId");
 
                     b.HasIndex("WithdrawalId", "WalletId");
@@ -882,7 +892,7 @@ namespace YMo_BE.Migrations
 
                             t.HasCheckConstraint("CK_DriverWalletTransaction_Required", "length(btrim(\"IdempotencyKey\")) > 0 AND length(btrim(\"Description\")) > 0");
 
-                            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"BalanceAfter\" >= 0 AND \"HeldBalanceAfter\" >= 0");
+                            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"HeldBalanceAfter\" >= 0");
                         });
                 });
 

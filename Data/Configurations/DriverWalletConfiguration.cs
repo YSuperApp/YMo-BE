@@ -10,7 +10,7 @@ public sealed class DriverWalletConfiguration : IEntityTypeConfiguration<DriverW
     public void Configure(EntityTypeBuilder<DriverWallet> b)
     {
         b.ToTable("DriverWallet", t => {
-            t.HasCheckConstraint("CK_DriverWallet_Balances", "\"Balance\" >= 0 AND \"HeldBalance\" >= 0");
+            t.HasCheckConstraint("CK_DriverWallet_Balances", "\"HeldBalance\" >= 0");
             t.HasCheckConstraint("CK_DriverWallet_Times", "\"UpdatedAt\" >= \"CreatedAt\"");
         });
         b.HasKey(x => x.Id);
@@ -57,12 +57,14 @@ public sealed class DriverWalletTransactionConfiguration : IEntityTypeConfigurat
     public void Configure(EntityTypeBuilder<DriverWalletTransaction> b)
     {
         b.ToTable("DriverWalletTransaction", t => {
-            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"BalanceAfter\" >= 0 AND \"HeldBalanceAfter\" >= 0");
+            t.HasCheckConstraint("CK_DriverWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"Amount\" > 0 AND \"HeldBalanceAfter\" >= 0");
             t.HasCheckConstraint("CK_DriverWalletTransaction_Required", "length(btrim(\"IdempotencyKey\")) > 0 AND length(btrim(\"Description\")) > 0");
             t.HasCheckConstraint("CK_DriverWalletTransaction_Reference", "(\"Type\" IN (3,4,5) AND \"WithdrawalId\" IS NOT NULL AND \"TripId\" IS NULL) OR (\"Type\" IN (1,2) AND \"WithdrawalId\" IS NULL AND (\"Type\" <> 1 OR \"TripId\" IS NOT NULL))");
         });
         b.HasKey(x => x.Id);
         b.Property(x => x.Id).HasDefaultValueSql("gen_random_uuid()");
+        b.Property(x => x.Sequence).UseIdentityByDefaultColumn();
+        b.HasIndex(x => x.Sequence).IsUnique();
         b.HasOne<DriverWallet>().WithMany().HasForeignKey(x => x.WalletId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<DriverWithdrawal>().WithMany().HasForeignKey(x => new {x.WithdrawalId, x.WalletId})
             .HasPrincipalKey(x => new {x.Id, x.WalletId}).OnDelete(DeleteBehavior.Restrict);
