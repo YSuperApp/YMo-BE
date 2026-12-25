@@ -44,6 +44,10 @@ examples/
 !/tests/YMo.Driver.Tests/
 /tests/YMo.Driver.Tests/*
 !/tests/YMo.Driver.Tests/DriverNotificationTests.cs
+!/tests/YMo.Driver.Tests/DispatchTripFareTests.cs
+!/tests/YMo.Driver.Tests/ActiveTripRouteTests.cs
+!/tests/YMo.Driver.Tests/DriverTripCancellationTests.cs
+!/tests/YMo.Driver.Tests/TripCompletionTests.cs
 !/docs/
 /docs/*
 !/docs/specs/
@@ -52,6 +56,9 @@ examples/
 !/docs/handoffs/
 /docs/handoffs/*
 !/docs/handoffs/driver-notifications.md
+!/docs/handoffs/active-trip-route.md
+!/docs/handoffs/driver-trip-cancellation.md
+!/docs/handoffs/trip-completion.md
 !/tests/YMo.Driver.Tests/PersistentDriverSessionTests.cs
 !/tests/YMo.Driver.Tests/DriverSessionTests.cs
 !/docs/specs/persistent-driver-availability.md

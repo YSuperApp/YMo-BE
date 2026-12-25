@@ -150,7 +150,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 DispatchTripStatus.Arrived => trip.Status == DispatchTripStatus.Assigned,
                 DispatchTripStatus.InProgress => assignment.Status == TripAssignmentStatus.Arrived,
                 DispatchTripStatus.Completed => trip.Status == DispatchTripStatus.InProgress,
-                DispatchTripStatus.Cancelled => trip.Status is DispatchTripStatus.Assigned or DispatchTripStatus.Arrived,
+                DispatchTripStatus.Cancelled => Active(trip.Status),
                 _ => false
             };
             if (!valid) throw Conflict("TRIP_STATE_INVALID", "Trạng thái chuyến đi đã thay đổi. Vui lòng tải lại.");
@@ -158,13 +158,13 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             CustomerBookingVersion.Advance(trip);
             if (target == DispatchTripStatus.Arrived) {assignment.Status = TripAssignmentStatus.Arrived; assignment.ArrivedAt = now;}
             if (target == DispatchTripStatus.InProgress) {assignment.Status = TripAssignmentStatus.InProgress; assignment.StartedAt = now; trip.Status = target;}
-            if (target == DispatchTripStatus.Completed) {assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;}
+            if (target == DispatchTripStatus.Completed) {
+                ApplyCompletionFee(trip.Fare);
+                assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;
+            }
             if (target == DispatchTripStatus.Cancelled)
             {
-                assignment.Status = TripAssignmentStatus.Cancelled; assignment.EndedAt = now;
-                assignment.CancelledBy = TripCancellationActor.Driver; assignment.CancellationReason = "Tài xế hủy nhận chuyến.";
-                trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
-                trip.SearchUntil = now.AddSeconds(Options.SearchLifetimeSeconds);
+                CancelAssignment(trip, assignment, now, Options.SearchLifetimeSeconds);
             }
             YMo_BE.Services.DriverNotificationFactory.TripChanged(db, driver.Profile.AccountId, assignment, now);
             return (Response: Map(trip, assignment, target == DispatchTripStatus.Cancelled ? target : null), SessionId: assignment.DriverSessionId);
@@ -199,13 +199,46 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
         try { await events.ChangedAsync(driverId, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Dispatch saved; notification deferred to polling."); }
     }
+    public static void ApplyCompletionFee(TripFare? fare)
+    {
+        if (fare?.FareAmount is not decimal amount || fare.CommissionAmount is not null) return;
+        // Temporary per-trip policy approved by the owner; no configuration table yet.
+        fare.CommissionRate ??= 25m;
+        fare.CommissionAmount = decimal.Round(amount * fare.CommissionRate.Value / 100m, 0, MidpointRounding.AwayFromZero);
+    }
+    public static void CancelAssignment(DispatchTrip trip, TripAssignment assignment, DateTimeOffset now, int searchLifetimeSeconds)
+    {
+        if (!Active(trip.Status) || assignment.TripId != trip.Id || assignment.EndedAt is not null ||
+            assignment.Status is not (TripAssignmentStatus.Accepted or TripAssignmentStatus.Arrived or TripAssignmentStatus.InProgress))
+            throw Conflict("TRIP_STATE_INVALID", "Lần nhận chuyến này đã kết thúc.");
+        var started = trip.Status == DispatchTripStatus.InProgress;
+        assignment.Status = TripAssignmentStatus.Cancelled; assignment.EndedAt = now; assignment.UpdatedAt = now;
+        assignment.CancelledBy = TripCancellationActor.Driver;
+        assignment.CancellationReason = started ? "Tài xế hủy chuyến đang thực hiện." : "Tài xế hủy nhận chuyến.";
+        trip.UpdatedAt = now;
+        if (started)
+        {
+            trip.Status = DispatchTripStatus.Cancelled; trip.EndedAt = now;
+            trip.CancelledBy = TripCancellationActor.Driver; trip.CancellationReason = assignment.CancellationReason;
+            if (trip.Fare is {PaymentStatus: TripPaymentStatus.Pending} fare) fare.PaymentStatus = TripPaymentStatus.Cancelled;
+        }
+        else
+        {
+            trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
+            trip.SearchUntil = now.AddSeconds(searchLifetimeSeconds);
+        }
+    }
     public static DispatchTripResponse Map(DispatchTrip t, TripAssignment? assignment = null, DispatchTripStatus? status = null)
     {
         assignment ??= t.Assignments.SingleOrDefault(x => x.EndedAt == null) ?? t.Assignments.SingleOrDefault(x => x.Status == TripAssignmentStatus.Completed);
         var wireStatus = status ?? (t.Status == DispatchTripStatus.Assigned && assignment?.Status == TripAssignmentStatus.Arrived ? DispatchTripStatus.Arrived : t.Status);
         return new(t.Id, wireStatus, t.PickupLatitude, t.PickupLongitude, t.DestinationLatitude, t.DestinationLongitude,
             t.PickupLabel, t.DestinationLabel, t.VehicleType, t.Payment, t.CreatedAt, t.ScheduledPickupAt, assignment?.DriverId,
-            t.Status == DispatchTripStatus.Completed ? t.EndedAt : null);
+            t.Status == DispatchTripStatus.Completed ? t.EndedAt : null,
+            t.Fare?.FareAmount?.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
+            t.Fare?.CommissionAmount?.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
+            t.Fare?.FareAmount is decimal fare && t.Fare.CommissionAmount is decimal commission
+                ? (fare - commission).ToString("0", System.Globalization.CultureInfo.InvariantCulture) : null);
     }
     public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip),
         trip.Fare?.FareAmount is decimal fare && trip.Fare.CommissionAmount is decimal commission ? fare - commission : null,

@@ -9,7 +9,7 @@ using YMo_BE.Helpers;
 namespace YMo_BE.Dispatch;
 
 public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOptions> settings,
-    ILogger<GooglePickupRouting>? logger = null) : IPickupRouting
+    ILogger<GooglePickupRouting>? logger = null) : IPickupRouting, IActiveTripRouting
 {
     public async Task<IReadOnlyList<PickupRoute>> RoutesAsync(IReadOnlyList<DriverPresence> drivers, DispatchTrip trip, CancellationToken ct)
     {
@@ -89,13 +89,31 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
     }
     private async Task<PickupRoute?> IndividualRouteAsync(DriverPresence driver, DispatchTrip trip, CancellationToken ct)
     {
+        var route = await ComputeRouteAsync(driver.Latitude, driver.Longitude, trip.PickupLatitude, trip.PickupLongitude, trip.VehicleType, ct);
+        return route is null ? null : new(driver.DriverId, route.DurationSeconds, route.DistanceMeters);
+    }
+    public async Task<RouteMetrics?> RouteAsync(double originLatitude, double originLongitude, double destinationLatitude,
+        double destinationLongitude, VehicleType vehicle, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(settings.Value.GoogleRoutesApiKey)) throw Unavailable();
+        try { return await ComputeRouteAsync(originLatitude, originLongitude, destinationLatitude, destinationLongitude, vehicle, ct); }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or FormatException or OverflowException)
+        {
+            logger?.LogWarning("Active trip routing failed: Category={Category}", ex is HttpRequestException ? "NETWORK_ERROR" : "INVALID_RESPONSE");
+            throw Unavailable();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unavailable(); }
+    }
+    private async Task<RouteMetrics?> ComputeRouteAsync(double originLatitude, double originLongitude, double destinationLatitude,
+        double destinationLongitude, VehicleType vehicle, CancellationToken ct)
+    {
         static object Location(double latitude, double longitude) => new { location = new { latLng = new { latitude, longitude } } };
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://routes.googleapis.com/directions/v2:computeRoutes");
         request.Headers.Add("X-Goog-Api-Key", settings.Value.GoogleRoutesApiKey);
         request.Headers.Add("X-Goog-FieldMask", "routes.distanceMeters,routes.duration");
         request.Content = JsonContent.Create(new {
-            origin = Location(driver.Latitude, driver.Longitude), destination = Location(trip.PickupLatitude, trip.PickupLongitude),
-            travelMode = trip.VehicleType == VehicleType.Motorcycle ? "TWO_WHEELER" : "DRIVE",
+            origin = Location(originLatitude, originLongitude), destination = Location(destinationLatitude, destinationLongitude),
+            travelMode = vehicle == VehicleType.Motorcycle ? "TWO_WHEELER" : "DRIVE",
             routingPreference = "TRAFFIC_UNAWARE", computeAlternativeRoutes = false
         });
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -120,7 +138,7 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
         if (text.Length is < 2 or > 24 || !text.EndsWith('s') ||
             !double.TryParse(text[..^1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) ||
             !double.IsFinite(seconds) || seconds is < 0 or > 86400) throw Unavailable();
-        return new(driver.DriverId, (int)Math.Ceiling(seconds), meters);
+        return new(meters, (int)Math.Ceiling(seconds));
     }
     private static async Task<byte[]> ReadResponseAsync(HttpResponseMessage response, CancellationToken ct)
     {
