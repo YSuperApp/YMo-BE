@@ -1,19 +1,33 @@
 using Microsoft.EntityFrameworkCore;
 using YMo_BE.Entities;
+using YMo_BE.Dispatch;
 
 namespace YMo_BE.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<DriverPushDevice> DriverPushDevices => Set<DriverPushDevice>();
+    public DbSet<DriverPushDelivery> DriverPushDeliveries => Set<DriverPushDelivery>();
+    public DbSet<DriverNotification> DriverNotifications => Set<DriverNotification>();
     public DbSet<DriverAccount> DriverAccounts => Set<DriverAccount>();
     public DbSet<DriverProfile> DriverProfiles => Set<DriverProfile>();
     public DbSet<DriverVehicle> DriverVehicles => Set<DriverVehicle>();
     public DbSet<DriverDocument> DriverDocuments => Set<DriverDocument>();
     public DbSet<DriverSession> DriverSessions => Set<DriverSession>();
+    public DbSet<DriverTripPreferences> DriverTripPreferences => Set<DriverTripPreferences>();
+    public DbSet<DriverBank> DriverBanks => Set<DriverBank>();
+    public DbSet<DriverWallet> DriverWallets => Set<DriverWallet>();
+    public DbSet<DriverWalletTransaction> DriverWalletTransactions => Set<DriverWalletTransaction>();
+    public DbSet<DriverWithdrawal> DriverWithdrawals => Set<DriverWithdrawal>();
+    public DbSet<DispatchTrip> DispatchTrips => Set<DispatchTrip>();
+    public DbSet<TripAssignment> TripAssignments => Set<TripAssignment>();
+    public DbSet<TripFare> TripFares => Set<TripFare>();
+    public DbSet<FareRateTier> FareRateTiers => Set<FareRateTier>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.HasSequence<long>("DispatchTripCodeSequence");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
 }

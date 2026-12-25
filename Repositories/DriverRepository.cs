@@ -5,6 +5,7 @@ using YMo_BE.DTOs;
 using YMo_BE.Entities;
 using YMo_BE.Helpers;
 using YMo_BE.Interfaces;
+using YMo_BE.Services;
 
 namespace YMo_BE.Repositories;
 
@@ -23,7 +24,9 @@ public sealed class DriverRepository(AppDbContext db) : IDriverRepository
         var profile = await db.DriverProfiles.FromSqlInterpolated($"SELECT * FROM \"DriverProfiles\" WHERE \"Id\" = {driverId} FOR UPDATE")
             .SingleOrDefaultAsync(ct) ?? throw new BusinessException("DRIVER_NOT_FOUND", "Không tìm thấy tài xế.", 404);
         var aggregate = await AggregateAsync(profile, true, ct);
+        var reviewState = DriverNotificationFactory.ReviewState(aggregate);
         var result = await action(aggregate);
+        if (reviewState != DriverNotificationFactory.ReviewState(aggregate)) DriverNotificationFactory.ProfileChanged(db, aggregate);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return result;
