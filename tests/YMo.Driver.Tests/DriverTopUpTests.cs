@@ -15,6 +15,85 @@ public sealed class DriverTopUpTests(PostgresFixture postgres) : IClassFixture<P
     private readonly FakePayOs gateway = new();
     private DriverTopUpService Service(YMo_BE.Data.AppDbContext db) => new(db, gateway, Options.Create(new PayOsOptions {Enabled = true}), TimeProvider.System);
 
+    [Fact] public async Task Leaving_qr_cancels_provider_order_without_any_wallet_credit()
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        var intent = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
+        var cancelled = await service.CancelAsync(driver, intent.Id, default);
+        Assert.Equal("Cancelled", cancelled.Status); Assert.Equal(1, gateway.CancelCalls);
+        Assert.Empty(await db.DriverWalletTransactions.Where(x => x.TopUpId == intent.Id).ToArrayAsync());
+        Assert.Equal("Cancelled", (await service.CancelAsync(driver, intent.Id, default)).Status);
+        Assert.Equal(1, gateway.CancelCalls);
+    }
+
+    [Fact] public async Task Cancellation_of_another_driver_order_is_rejected()
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        var intent = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
+        var error = await Assert.ThrowsAsync<BusinessException>(() => service.CancelAsync(Guid.NewGuid(), intent.Id, default));
+        Assert.Equal(404, error.StatusCode); Assert.Equal(0, gateway.CancelCalls);
+    }
+
+    [Theory] [InlineData(false)] [InlineData(true)]
+    public async Task Payment_before_or_during_cancellation_is_credited_once(bool during)
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        var intent = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
+        gateway.Paid = !during; gateway.PayOnCancel = during;
+        Assert.Equal("Paid", (await service.CancelAsync(driver, intent.Id, default)).Status);
+        Assert.Equal("Paid", (await service.CancelAsync(driver, intent.Id, default)).Status);
+        Assert.Equal(during ? 1 : 0, gateway.CancelCalls);
+        Assert.Single(await db.DriverWalletTransactions.Where(x => x.TopUpId == intent.Id).ToArrayAsync());
+        Assert.Equal(50000, (await db.DriverWallets.SingleAsync(x => x.DriverId == driver)).Balance);
+    }
+
+    [Fact] public async Task Partial_transfer_is_not_cancelled_and_is_not_reported_as_paid()
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        var intent = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
+        gateway.AmountPaidOverride = 10000;
+        var error = await Assert.ThrowsAsync<BusinessException>(() => service.CancelAsync(driver, intent.Id, default));
+        Assert.Equal("TOP_UP_PARTIALLY_PAID", error.Code); Assert.Equal(0, gateway.CancelCalls);
+        Assert.Equal("Pending", (await db.DriverWalletTopUps.AsNoTracking().SingleAsync(x => x.Id == intent.Id)).Status);
+        Assert.Empty(await db.DriverWalletTransactions.Where(x => x.TopUpId == intent.Id).ToArrayAsync());
+    }
+
+    [Theory] [InlineData(false)] [InlineData(true)]
+    public async Task Failed_or_unconfirmed_provider_cancellation_remains_pending_and_retryable(bool refused)
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        var intent = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
+        gateway.FailCancel = !refused; gateway.RefuseCancel = refused;
+        await Assert.ThrowsAsync<BusinessException>(() => service.CancelAsync(driver, intent.Id, default));
+        Assert.Equal("Pending", (await db.DriverWalletTopUps.AsNoTracking().SingleAsync(x => x.Id == intent.Id)).Status);
+        gateway.FailCancel = false; gateway.RefuseCancel = false;
+        Assert.Equal("Cancelled", (await service.CancelAsync(driver, intent.Id, default)).Status);
+    }
+
+    [Fact] public async Task Qr_payload_is_transient_and_not_returned_by_status_only_reads()
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        gateway.CreateQr = "0002010102126304ABCD";
+        var created = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
+        Assert.Equal(gateway.CreateQr, created.QrCode);
+        var restored = await service.ReadAsync(driver, created.Id, default);
+        Assert.Null(restored.QrCode);
+        Assert.Null(db.Model.FindEntityType(typeof(DriverWalletTopUp))!.FindProperty("QrCode"));
+        gateway.Paid = true;
+        Assert.Null((await service.ReadAsync(driver, created.Id, default)).QrCode);
+    }
+
+    [Fact] public async Task Invalid_qr_instructions_cannot_be_returned_or_credit_wallet()
+    {
+        var driver = (await postgres.SeedAsync()).Profile.Id; await using var db = postgres.Context(); var service = Service(db);
+        var request = new CreateDriverTopUpRequest(Guid.NewGuid(), 50000);
+        gateway.CreateQr = "0002010102126304ABCD"; var intent = await service.CreateAsync(driver, request, default);
+        gateway.CreateQr = "https://example.test/not-a-transfer";
+        await Assert.ThrowsAsync<BusinessException>(() => service.CreateAsync(driver, request, default));
+        Assert.Null((await service.ReadAsync(driver, intent.Id, default)).QrCode);
+        Assert.Empty(await db.DriverWalletTransactions.Where(x => x.TopUpId == intent.Id).ToArrayAsync());
+    }
+
     [Fact] public async Task Top_up_model_does_not_persist_provider_link_or_checkout_url()
     {
         using var db = postgres.Context();
@@ -49,7 +128,9 @@ public sealed class DriverTopUpTests(PostgresFixture postgres) : IClassFixture<P
             var driver = (await legacy.SeedAsync()).Profile.Id;
             await using var db = legacy.Context();
             var intent = new DriverWalletTopUp {DriverId = driver, RequestId = Guid.NewGuid(), Amount = 50000, CreatedAt = DateTimeOffset.UtcNow};
-            db.DriverWalletTopUps.Add(intent); await db.SaveChangesAsync();
+            // Old schema predates the QR payload column.
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"DriverWalletTopUp\" (\"Id\", \"DriverId\", \"RequestId\", \"Amount\", \"Status\", \"CreatedAt\") VALUES ({intent.Id}, {driver}, {intent.RequestId}, {intent.Amount}, {intent.Status}, {intent.CreatedAt})");
+            intent.OrderCode = await db.DriverWalletTopUps.Where(x => x.Id == intent.Id).Select(x => x.OrderCode).SingleAsync();
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"DriverWalletTopUp\" SET \"PaymentLinkId\" = {"11111111111141118111111111111111"}, \"CheckoutUrl\" = {"https://pay.payos.vn/web/11111111111141118111111111111111"} WHERE \"Id\" = {intent.Id}");
             await db.GetService<IMigrator>().MigrateAsync();
             var stored = await db.DriverWalletTopUps.AsNoTracking().SingleAsync();
@@ -166,12 +247,12 @@ public sealed class DriverTopUpTests(PostgresFixture postgres) : IClassFixture<P
 
     private sealed class FakePayOs : IPayOsGateway
     {
-        public bool Paid, FailCreate; public int CreateCalls; public long? AmountOverride, AmountPaidOverride; public string? StatusOverride; public PayOsWebhook? Webhook;
+        public bool Paid, FailCreate, PayOnCancel, FailCancel, RefuseCancel; public int CreateCalls, CancelCalls; public long? AmountOverride, AmountPaidOverride; public string? StatusOverride, CreateQr; public PayOsWebhook? Webhook;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<long, long> orders = new();
-        public Task<PayOsPayment> CreateAsync(long code, long amount, Guid id, CancellationToken ct) {
+        public async Task<PayOsPayment> CreateAsync(long code, long amount, Guid id, CancellationToken ct) {
             CreateCalls++;
             if (FailCreate) throw new BusinessException("PAYOS_UNAVAILABLE", "test-only unavailable", 503);
-            orders.TryAdd(code, amount); return ReadAsync(code, ct);
+            orders.TryAdd(code, amount); return (await ReadAsync(code, ct)) with {QrCode = CreateQr};
         }
         public Task<PayOsPayment> ReadAsync(long code, CancellationToken ct) {
             if (!orders.TryGetValue(code, out var amount)) throw new BusinessException("PAYOS_UNAVAILABLE", "test-only missing provider order", 503);
@@ -179,5 +260,12 @@ public sealed class DriverTopUpTests(PostgresFixture postgres) : IClassFixture<P
                 StatusOverride ?? (Paid ? "PAID" : "PENDING"), code.ToString("x32"), $"https://pay.payos.vn/web/{code:x32}"));
         }
         public Task<PayOsWebhook> VerifyAsync(string raw, CancellationToken ct) => Task.FromResult(Webhook!);
+        public Task<PayOsPayment> CancelAsync(long code, CancellationToken ct) {
+            CancelCalls++;
+            if (FailCancel) throw new BusinessException("PAYOS_UNAVAILABLE", "test cancellation unavailable", 503);
+            if (PayOnCancel) Paid = true;
+            else if (!RefuseCancel) StatusOverride = "CANCELLED";
+            return ReadAsync(code, ct);
+        }
     }
 }

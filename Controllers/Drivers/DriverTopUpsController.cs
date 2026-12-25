@@ -15,4 +15,5 @@ public sealed class DriverTopUpsController(DriverTopUpService service) : Control
     [HttpPost] public Task<DriverTopUpResponse> Create(CreateDriverTopUpRequest input, CancellationToken ct) => service.CreateAsync(User.DriverId(), input, ct);
     [HttpGet("{id:guid}")] public Task<DriverTopUpResponse> Get(Guid id, CancellationToken ct) => service.ReadAsync(User.DriverId(), id, ct);
     [HttpGet("latest")] public Task<DriverTopUpResponse?> Latest(CancellationToken ct) => service.LatestAsync(User.DriverId(), ct);
+    [HttpPost("{id:guid}/cancel")] public Task<DriverTopUpResponse> Cancel(Guid id, CancellationToken ct) => service.CancelAsync(User.DriverId(), id, ct);
 }

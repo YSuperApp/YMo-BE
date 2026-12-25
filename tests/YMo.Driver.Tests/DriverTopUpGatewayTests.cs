@@ -43,17 +43,35 @@ public sealed class DriverTopUpGatewayTests
         Assert.False(new PayOsOptions {ClientId = "x", ApiKey = "x", ChecksumKey = "x", PublicBaseUrl = "http://example.test"}.IsConfigured());
         Assert.False(PayOsGateway.ValidCheckout("https://evil.test/web/11111111111141118111111111111111", "11111111111141118111111111111111"));
     }
-    private sealed class RecoveryHandler : HttpMessageHandler
+    [Fact] public async Task Verified_create_returns_exact_qr_payload_for_the_same_provider_order()
+    {
+        var handler = new RecoveryHandler(false); using var http = new HttpClient(handler);
+        var payment = await new PayOsGateway(http, Options.Create(Settings)).CreateAsync(1000000000000L, 50000, Guid.NewGuid(), default);
+        Assert.Equal("0002010102126304ABCD", payment.QrCode);
+        Assert.Equal(new[] {"POST", "GET"}, handler.Methods);
+    }
+    [Fact] public async Task Interrupted_cancel_reconciles_a_paid_order_instead_of_assuming_cancellation()
+    {
+        var handler = new RecoveryHandler(true, "PAID"); using var http = new HttpClient(handler);
+        var result = await new PayOsGateway(http, Options.Create(Settings)).CancelAsync(1000000000000L, default);
+        Assert.Equal("PAID", result.Status); Assert.Equal(50000, result.AmountPaid);
+        Assert.Equal(new[] {"POST", "GET"}, handler.Methods);
+    }
+    private sealed class RecoveryHandler(bool failPost = true, string status = "PENDING") : HttpMessageHandler
     {
         public List<string> Methods {get;} = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Methods.Add(request.Method.Method);
             Assert.Equal("api-merchant.payos.vn", request.RequestUri!.Host);
-            if (request.Method == HttpMethod.Post) throw new HttpRequestException("Simulated interrupted response");
-            var data = new PaymentLink {
-                Id = "11111111111141118111111111111111", OrderCode = 1000000000000L, Amount = 50000, AmountPaid = 0,
-                AmountRemaining = 50000, Status = Enum.Parse<PaymentLinkStatus>("PENDING", true), CreatedAt = "2026-12-25T00:00:00Z", Transactions = []
+            if (request.Method == HttpMethod.Post && failPost) throw new HttpRequestException("Simulated interrupted response");
+            object data = request.Method == HttpMethod.Post ? new CreatePaymentLinkResponse {
+                Bin = "970422", AccountNumber = "test-account", AccountName = "Test Merchant", Amount = 50000,
+                OrderCode = 1000000000000L, Currency = "VND", Description = "NAP VI", PaymentLinkId = "11111111111141118111111111111111",
+                CheckoutUrl = "https://pay.payos.vn/web/11111111111141118111111111111111", QrCode = "0002010102126304ABCD", Status = Enum.Parse<PaymentLinkStatus>("PENDING", true)
+            } : new PaymentLink {
+                Id = "11111111111141118111111111111111", OrderCode = 1000000000000L, Amount = 50000, AmountPaid = status == "PAID" ? 50000 : 0,
+                AmountRemaining = status == "PAID" ? 0 : 50000, Status = Enum.Parse<PaymentLinkStatus>(status, true), CreatedAt = "2026-12-25T00:00:00Z", Transactions = []
             };
             using var signer = new PayOSClient(Settings.ClientId, Settings.ApiKey, Settings.ChecksumKey);
             var signature = signer.Crypto.CreateSignatureFromObject(data, Settings.ChecksumKey);

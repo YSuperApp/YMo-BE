@@ -85,4 +85,5 @@ examples/
 !/tests/YMo.Driver.Tests/DriverTopUpTests.cs
 !/tests/YMo.Driver.Tests/DriverTopUpGatewayTests.cs
 !/docs/specs/driver-payos-top-up.md
+!/docs/specs/driver-native-top-up-qr.md
 !/docs/handoffs/driver-payos-top-up.md

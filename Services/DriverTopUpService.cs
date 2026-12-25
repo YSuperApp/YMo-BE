@@ -42,6 +42,23 @@ public sealed class DriverTopUpService(AppDbContext db, IPayOsGateway gateway, I
         }
         return await ApplyAsync(driverId, id, payment, ct);
     }
+    public async Task<DriverTopUpResponse> CancelAsync(Guid driverId, Guid id, CancellationToken ct)
+    {
+        var topUp = await db.DriverWalletTopUps.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.DriverId == driverId, ct) ?? throw NotFound();
+        if (topUp.Status != "Pending") return Map(topUp);
+        Enabled();
+        var payment = await gateway.ReadAsync(topUp.OrderCode, ct);
+        ValidatePayment(topUp, payment);
+        if (payment.Status is "PAID" or "CANCELLED" or "EXPIRED") return await ApplyAsync(driverId, id, payment, ct);
+        if (payment.AmountPaid > 0) {
+            await ApplyAsync(driverId, id, payment, ct);
+            throw new BusinessException("TOP_UP_PARTIALLY_PAID", "Giao dịch đã nhận một phần tiền nên chưa thể hủy. Vui lòng liên hệ hỗ trợ.", 409);
+        }
+        var cancelled = await gateway.CancelAsync(topUp.OrderCode, ct);
+        var result = await ApplyAsync(driverId, id, cancelled, ct);
+        if (result.Status == "Pending") throw new BusinessException("TOP_UP_CANCEL_NOT_CONFIRMED", "Chưa xác nhận được việc hủy giao dịch. Vui lòng kiểm tra và thử hủy lại.", 409);
+        return result;
+    }
     public async Task<DriverTopUpResponse?> LatestAsync(Guid driverId, CancellationToken ct)
     {
         var id = await db.DriverWalletTopUps.AsNoTracking().Where(x => x.DriverId == driverId).OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.OrderCode)
@@ -68,8 +85,9 @@ public sealed class DriverTopUpService(AppDbContext db, IPayOsGateway gateway, I
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var driver = await LockDriver(driverId, ct);
         var topUp = await db.DriverWalletTopUps.FromSqlInterpolated($"SELECT * FROM \"DriverWalletTopUp\" WHERE \"Id\" = {id} AND \"DriverId\" = {driverId} FOR UPDATE").SingleOrDefaultAsync(ct) ?? throw NotFound();
-        if (payment.OrderCode != topUp.OrderCode || payment.Amount != topUp.Amount || !PayOsGateway.ValidCheckout(payment.CheckoutUrl, payment.PaymentLinkId) || payment.AmountPaid < 0) throw Mismatch();
+        ValidatePayment(topUp, payment);
         if (topUp.Status == "Paid") return Map(topUp);
+        if (payment.QrCode is not null && !PayOsGateway.ValidQrCode(payment.QrCode)) throw Mismatch();
         if (payment.Status == "PAID") {
             if (payment.AmountPaid < topUp.Amount) throw Mismatch();
             var wallet = await db.DriverWallets.FromSqlInterpolated($"SELECT * FROM \"DriverWallet\" WHERE \"DriverId\" = {driverId} FOR UPDATE").SingleOrDefaultAsync(ct);
@@ -79,7 +97,7 @@ public sealed class DriverTopUpService(AppDbContext db, IPayOsGateway gateway, I
             wallet.Balance += topUp.Amount; wallet.UpdatedAt = now < wallet.UpdatedAt ? wallet.UpdatedAt : now;
             var entry = new DriverWalletTransaction {WalletId = wallet.Id, TopUpId = id, Type = DriverWalletTransactionType.TopUp,
                 Amount = topUp.Amount, BalanceAfter = wallet.Balance, HeldBalanceAfter = wallet.HeldBalance, CreatedAt = wallet.UpdatedAt,
-                IdempotencyKey = $"top-up:{id:D}", Description = $"Nạp tiền PayOS #{topUp.OrderCode}"};
+                IdempotencyKey = $"top-up:{id:D}", Description = $"Nạp tiền vào ví #{topUp.OrderCode}"};
             db.DriverWalletTransactions.Add(entry);
             db.DriverNotifications.Add(new() {DriverAccountId = driver.AccountId, Type = DriverNotificationType.Wallet,
                 Title = "Nạp tiền thành công", Body = $"Đã cộng {topUp.Amount.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))} đ vào ví tài xế.",
@@ -88,13 +106,16 @@ public sealed class DriverTopUpService(AppDbContext db, IPayOsGateway gateway, I
         } else if (payment.Status is "CANCELLED" or "EXPIRED") topUp.Status = payment.Status == "CANCELLED" ? "Cancelled" : "Expired";
         // Older provider responses must not revert a terminal or paid local state.
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-        return Map(topUp, topUp.Status == "Pending" ? payment.CheckoutUrl : null);
+        return Map(topUp, topUp.Status == "Pending" ? payment.CheckoutUrl : null, payment.QrCode);
     }
     private async Task<DriverProfile> LockDriver(Guid id, CancellationToken ct) =>
         await db.DriverProfiles.FromSqlInterpolated($"SELECT * FROM \"DriverProfiles\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
         ?? throw new BusinessException("DRIVER_NOT_FOUND", "Không tìm thấy tài xế.", 404);
-    private void Enabled() {if (!options.Value.Enabled) throw new BusinessException("PAYOS_DISABLED", "Nạp tiền PayOS chưa được cấu hình. Vui lòng thử lại sau.", 503);}
-    private static DriverTopUpResponse Map(DriverWalletTopUp x, string? checkoutUrl = null) => new(x.Id, x.Amount.ToString(CultureInfo.InvariantCulture), x.Status, checkoutUrl, x.CreatedAt, x.PaidAt);
+    private void Enabled() {if (!options.Value.Enabled) throw new BusinessException("PAYOS_DISABLED", "Nạp tiền chưa sẵn sàng. Vui lòng thử lại sau.", 503);}
+    private static DriverTopUpResponse Map(DriverWalletTopUp x, string? checkoutUrl = null, string? qrCode = null) => new(x.Id, x.Amount.ToString(CultureInfo.InvariantCulture), x.Status, checkoutUrl, x.CreatedAt, x.PaidAt, x.Status == "Pending" ? qrCode : null);
+    private static void ValidatePayment(DriverWalletTopUp topUp, PayOsPayment payment) {
+        if (payment.OrderCode != topUp.OrderCode || payment.Amount != topUp.Amount || !PayOsGateway.ValidCheckout(payment.CheckoutUrl, payment.PaymentLinkId) || payment.AmountPaid < 0) throw Mismatch();
+    }
     private static BusinessException NotFound() => new("TOP_UP_NOT_FOUND", "Không tìm thấy giao dịch nạp tiền.", 404);
     private static BusinessException Mismatch() => new("PAYOS_PAYMENT_MISMATCH", "Thông tin thanh toán chưa khớp. Giao dịch chưa được cộng tiền.", 409);
 }

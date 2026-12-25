@@ -20,6 +20,6 @@ public sealed class PayOsWebhookController(DriverTopUpService service) : Control
     public ContentResult Landing([FromQuery] Guid id)
     {
         Response.Headers.ContentSecurityPolicy = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'";
-        return Content($"<!doctype html><html lang=\"vi\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Nạp tiền YMo</title><h1>Quay lại YMo Driver</h1><p>Ứng dụng sẽ kiểm tra trạng thái thanh toán với PayOS. Trang này không xác nhận tiền đã vào ví.</p><a href=\"ymodriver://wallet-top-up?topUpId={id:D}\">Mở YMo Driver</a></html>", "text/html; charset=utf-8");
+        return Content($"<!doctype html><html lang=\"vi\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Nạp tiền YMo</title><h1>Quay lại YMo Driver</h1><p>Ứng dụng sẽ kiểm tra trạng thái thanh toán. Trang này không xác nhận tiền đã vào ví.</p><a href=\"ymodriver://wallet-top-up-qr?topUpId={id:D}\">Mở YMo Driver</a></html>", "text/html; charset=utf-8");
     }
 }

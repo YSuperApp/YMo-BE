@@ -18,12 +18,13 @@ public sealed class PayOsOptions
         && Uri.TryCreate(PublicBaseUrl, UriKind.Absolute, out var url) && url.Scheme == "https" && string.IsNullOrEmpty(url.UserInfo) && string.IsNullOrEmpty(url.Query) && string.IsNullOrEmpty(url.Fragment);
 }
 
-public sealed record PayOsPayment(long OrderCode, long Amount, long AmountPaid, string Status, string PaymentLinkId, string CheckoutUrl);
+public sealed record PayOsPayment(long OrderCode, long Amount, long AmountPaid, string Status, string PaymentLinkId, string CheckoutUrl, string? QrCode = null);
 public sealed record PayOsWebhook(long OrderCode, long Amount, string PaymentLinkId, string Currency, string Code);
 public interface IPayOsGateway
 {
     Task<PayOsPayment> CreateAsync(long code, long amount, Guid id, CancellationToken ct);
     Task<PayOsPayment> ReadAsync(long code, CancellationToken ct);
+    Task<PayOsPayment> CancelAsync(long code, CancellationToken ct);
     Task<PayOsWebhook> VerifyAsync(string raw, CancellationToken ct);
 }
 
@@ -45,8 +46,11 @@ public sealed class PayOsGateway(HttpClient http, IOptions<PayOsOptions> options
                 ExpiredAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds()
             }, new() {CancellationToken = ct});
             if (link.Currency != "VND" || link.Amount != amount || link.OrderCode != code || !ValidCheckout(link.CheckoutUrl, link.PaymentLinkId)) throw Unavailable();
-            // Read back authoritative paid amount/status rather than inferring them from creation.
-            return await ReadAsync(code, ct);
+            if (!ValidQrCode(link.QrCode)) throw Unavailable();
+            // Keep exact signed QR instructions, tied to the separately verified order snapshot.
+            var payment = await ReadAsync(code, ct);
+            if (payment.PaymentLinkId != link.PaymentLinkId || payment.Amount != amount) throw Unavailable();
+            return payment with {QrCode = link.QrCode};
         } catch (Exception ex) when (ex is PayOSException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) {
             // An interrupted POST may already exist at PayOS. Reuse the server-owned order code.
             return await ReadAsync(code, ct);
@@ -61,6 +65,14 @@ public sealed class PayOsGateway(HttpClient http, IOptions<PayOsOptions> options
             return new(link.OrderCode, link.Amount, link.AmountPaid, link.Status.ToString().ToUpperInvariant(), link.Id, url);
         } catch (Exception ex) when (ex is PayOSException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) {throw Unavailable();}
     }
+    public async Task<PayOsPayment> CancelAsync(long code, CancellationToken ct)
+    {
+        try {await Client().PaymentRequests.CancelAsync(code, "Driver left QR payment screen", new() {CancellationToken = ct});}
+        catch (Exception ex) when (ex is PayOSException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) {
+            // A cancellation can race a completed bank transfer or an interrupted response.
+        }
+        return await ReadAsync(code, ct);
+    }
     public async Task<PayOsWebhook> VerifyAsync(string raw, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -70,5 +82,7 @@ public sealed class PayOsGateway(HttpClient http, IOptions<PayOsOptions> options
         } catch (PayOSException) {throw new BusinessException("PAYOS_WEBHOOK_INVALID", "Chữ ký thông báo thanh toán không hợp lệ.", 400);}
     }
     public static bool ValidCheckout(string url, string id) => Guid.TryParseExact(id, "N", out _) && url == $"https://pay.payos.vn/web/{id}";
-    private static BusinessException Unavailable() => new("PAYOS_UNAVAILABLE", "Chưa thể kết nối PayOS. Vui lòng thử lại với giao dịch hiện tại.", 503);
+    public static bool ValidQrCode(string? value) => value is {Length: >= 16 and <= 2048} && value.StartsWith("000201", StringComparison.Ordinal)
+        && value.All(c => !char.IsControl(c)) && value[^8..^4] == "6304" && value[^4..].All(Uri.IsHexDigit);
+    private static BusinessException Unavailable() => new("PAYOS_UNAVAILABLE", "Chưa thể kết nối dịch vụ thanh toán. Vui lòng thử lại với giao dịch hiện tại.", 503);
 }
