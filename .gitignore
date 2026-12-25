@@ -44,6 +44,7 @@ examples/
 !/tests/YMo.Driver.Tests/
 /tests/YMo.Driver.Tests/*
 !/tests/YMo.Driver.Tests/DriverNotificationTests.cs
+!/tests/YMo.Driver.Tests/DispatchTripFareTests.cs
 !/docs/
 /docs/*
 !/docs/specs/

@@ -205,7 +205,8 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
         var wireStatus = status ?? (t.Status == DispatchTripStatus.Assigned && assignment?.Status == TripAssignmentStatus.Arrived ? DispatchTripStatus.Arrived : t.Status);
         return new(t.Id, wireStatus, t.PickupLatitude, t.PickupLongitude, t.DestinationLatitude, t.DestinationLongitude,
             t.PickupLabel, t.DestinationLabel, t.VehicleType, t.Payment, t.CreatedAt, t.ScheduledPickupAt, assignment?.DriverId,
-            t.Status == DispatchTripStatus.Completed ? t.EndedAt : null);
+            t.Status == DispatchTripStatus.Completed ? t.EndedAt : null,
+            t.Fare?.FareAmount?.ToString("0", System.Globalization.CultureInfo.InvariantCulture));
     }
     public static DispatchOfferResponse Map(DriverTripNotice n, DispatchTrip trip) => new(trip.Id, n.ExpiresAt, n.PickupEtaSeconds, n.PickupDistanceMeters, Map(trip),
         trip.Fare?.FareAmount is decimal fare && trip.Fare.CommissionAmount is decimal commission ? fare - commission : null,

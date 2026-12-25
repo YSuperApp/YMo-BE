@@ -18,7 +18,8 @@ public sealed record CreateDispatchTripInput(
 public sealed record DispatchTripResponse(Guid Id, DispatchTripStatus Status,
     double PickupLatitude, double PickupLongitude, double DestinationLatitude, double DestinationLongitude,
     string PickupLabel, string DestinationLabel, VehicleType VehicleType, DispatchPayment Payment,
-    DateTimeOffset CreatedAt, DateTimeOffset? ScheduledPickupAt, Guid? DriverId, DateTimeOffset? CompletedAt);
+    DateTimeOffset CreatedAt, DateTimeOffset? ScheduledPickupAt, Guid? DriverId, DateTimeOffset? CompletedAt,
+    string? FareAmount = null);
 // Transient current notification only; Id equals Trip.Id. No SQL invitation entity/history.
 public sealed record DispatchOfferResponse(Guid Id, DateTimeOffset ExpiresAt, int PickupEtaSeconds, int PickupDistanceMeters, DispatchTripResponse Trip,
     decimal? DriverIncomeAmount = null, int? DistanceMeters = null, int? DurationSeconds = null, string? PassengerNote = null);
