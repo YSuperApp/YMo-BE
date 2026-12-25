@@ -23,6 +23,9 @@ public sealed class DriverDispatchController(DriverDispatchService dispatch) : C
     [HttpGet("income/today")]
     public Task<DriverDailyIncomeResponse> TodayIncome(
         [FromServices] DriverIncomeService income, CancellationToken ct) => income.TodayAsync(User.DriverId(), ct);
+    [HttpGet("trips/history")]
+    public Task<DriverTripHistoryResponse> History([FromQuery] DriverTripHistoryInput input,
+        [FromServices] DriverTripHistoryService history, CancellationToken ct) => history.ReadAsync(User.DriverId(), input, ct);
     [HttpPost("trips/{id:guid}/route"), EnableRateLimiting("driver-trip-route")]
     public Task<DriverTripRouteResponse> Route(Guid id, DriverTripRouteInput input,
         [FromServices] DriverTripRouteService routes, CancellationToken ct) => routes.ReadAsync(User.DriverId(), id, input, ct);
