@@ -10,6 +10,12 @@ namespace YMo_BE.Controllers.Drivers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class DriverNotificationsController(DriverNotificationService notifications) : ControllerBase
 {
+    [HttpPut("devices")]
+    public async Task<IActionResult> RegisterDevice(DriverPushRegistration input, [FromServices] DriverPushService push, CancellationToken ct)
+    {await push.RegisterAsync(User.DriverId(), input.Token, ct); return NoContent();}
+    [HttpDelete("devices")]
+    public async Task<IActionResult> RevokeDevice(DriverPushRegistration input, [FromServices] DriverPushService push, CancellationToken ct)
+    {await push.RevokeAsync(User.DriverId(), input.Token, ct); return NoContent();}
     [HttpGet] public Task<DriverNotificationPage> List([FromQuery] DriverNotificationQuery input, CancellationToken ct) => notifications.ListAsync(User.DriverId(), input, ct);
     [HttpGet("unread-count")] public async Task<NotificationUnreadCount> Count(CancellationToken ct) => new(await notifications.UnreadCountAsync(User.DriverId(), ct));
     [HttpGet("{id:guid}")] public Task<DriverNotificationResponse> Get(Guid id, CancellationToken ct) => notifications.ReadAsync(User.DriverId(), id, ct);

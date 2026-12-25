@@ -33,7 +33,7 @@ public sealed class DriverDatabaseTests(PostgresFixture postgres) : IClassFixtur
         await using var command = new NpgsqlCommand("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '__EFMigrationsHistory' ORDER BY tablename", connection);
         await using var reader = await command.ExecuteReaderAsync(); var names = new List<string>();
         while (await reader.ReadAsync()) names.Add(reader.GetString(0));
-        Assert.Equal(new[] { "DispatchTrips", "DriverAccounts", "DriverBank", "DriverDocuments", "DriverNotification", "DriverProfiles", "DriverSessions",
+        Assert.Equal(new[] { "DispatchTrips", "DriverAccounts", "DriverBank", "DriverDocuments", "DriverNotification", "DriverProfiles", "DriverPushDelivery", "DriverPushDevice", "DriverSessions",
             "DriverTripPreferences", "DriverVehicles", "DriverWallet", "DriverWalletTransaction", "DriverWithdrawal",
             "FareRateTiers", "TripAssignments", "TripFare" }, names);
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
