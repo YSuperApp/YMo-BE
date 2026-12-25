@@ -150,7 +150,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 DispatchTripStatus.Arrived => trip.Status == DispatchTripStatus.Assigned,
                 DispatchTripStatus.InProgress => assignment.Status == TripAssignmentStatus.Arrived,
                 DispatchTripStatus.Completed => trip.Status == DispatchTripStatus.InProgress,
-                DispatchTripStatus.Cancelled => trip.Status is DispatchTripStatus.Assigned or DispatchTripStatus.Arrived,
+                DispatchTripStatus.Cancelled => Active(trip.Status),
                 _ => false
             };
             if (!valid) throw Conflict("TRIP_STATE_INVALID", "Trạng thái chuyến đi đã thay đổi. Vui lòng tải lại.");
@@ -161,10 +161,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             if (target == DispatchTripStatus.Completed) {assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;}
             if (target == DispatchTripStatus.Cancelled)
             {
-                assignment.Status = TripAssignmentStatus.Cancelled; assignment.EndedAt = now;
-                assignment.CancelledBy = TripCancellationActor.Driver; assignment.CancellationReason = "Tài xế hủy nhận chuyến.";
-                trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
-                trip.SearchUntil = now.AddSeconds(Options.SearchLifetimeSeconds);
+                CancelAssignment(trip, assignment, now, Options.SearchLifetimeSeconds);
             }
             YMo_BE.Services.DriverNotificationFactory.TripChanged(db, driver.Profile.AccountId, assignment, now);
             return (Response: Map(trip, assignment, target == DispatchTripStatus.Cancelled ? target : null), SessionId: assignment.DriverSessionId);
@@ -198,6 +195,28 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     {
         try { await events.ChangedAsync(driverId, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Dispatch saved; notification deferred to polling."); }
+    }
+    public static void CancelAssignment(DispatchTrip trip, TripAssignment assignment, DateTimeOffset now, int searchLifetimeSeconds)
+    {
+        if (!Active(trip.Status) || assignment.TripId != trip.Id || assignment.EndedAt is not null ||
+            assignment.Status is not (TripAssignmentStatus.Accepted or TripAssignmentStatus.Arrived or TripAssignmentStatus.InProgress))
+            throw Conflict("TRIP_STATE_INVALID", "Lần nhận chuyến này đã kết thúc.");
+        var started = trip.Status == DispatchTripStatus.InProgress;
+        assignment.Status = TripAssignmentStatus.Cancelled; assignment.EndedAt = now; assignment.UpdatedAt = now;
+        assignment.CancelledBy = TripCancellationActor.Driver;
+        assignment.CancellationReason = started ? "Tài xế hủy chuyến đang thực hiện." : "Tài xế hủy nhận chuyến.";
+        trip.UpdatedAt = now;
+        if (started)
+        {
+            trip.Status = DispatchTripStatus.Cancelled; trip.EndedAt = now;
+            trip.CancelledBy = TripCancellationActor.Driver; trip.CancellationReason = assignment.CancellationReason;
+            if (trip.Fare is {PaymentStatus: TripPaymentStatus.Pending} fare) fare.PaymentStatus = TripPaymentStatus.Cancelled;
+        }
+        else
+        {
+            trip.Status = DispatchTripStatus.Searching; trip.DispatchAt = now; trip.NextAttemptAt = now;
+            trip.SearchUntil = now.AddSeconds(searchLifetimeSeconds);
+        }
     }
     public static DispatchTripResponse Map(DispatchTrip t, TripAssignment? assignment = null, DispatchTripStatus? status = null)
     {
