@@ -127,7 +127,7 @@ internal sealed class DispatchTestHarness(PostgresFixture postgres)
     public CustomerIdentity Owner { get; } = new("test-customer", "test-owner");
     public DriverDispatchService Service(AppDbContext db) => new(db, new DriverRepository(db), Presence, Inbox, new(), Sessions.Clock,
         Options.Create(Settings), Sessions.Connections, new(Options.Create(Sessions.Settings)), Events,
-        Sessions.Service(db), NullLogger<DriverDispatchService>.Instance);
+        Sessions.Service(db), new(db), NullLogger<DriverDispatchService>.Instance);
     public async Task<T> Run<T>(Func<DriverDispatchService, Task<T>> action) { await using var db = postgres.Context(); return await action(Service(db)); }
     public async Task<(Guid DriverId, Guid SessionId)> Online()
     {
@@ -138,7 +138,12 @@ internal sealed class DispatchTestHarness(PostgresFixture postgres)
     public static CreateDispatchTripInput Request() => new(Guid.NewGuid(), 10.7769, 106.7009, 10.7901, 106.6809, "Điểm đón", "Điểm trả", VehicleType.Motorcycle, DispatchPayment.Cash);
     public async Task<DispatchTripResponse> Book(CreateDispatchTripInput? input = null)
     {
-        await using var db = postgres.Context(); return await new DispatchBookingService(db, new(), Sessions.Clock, Options.Create(Settings), Events, Inbox).CreateAsync(Owner, input ?? Request(), default);
+        await using var db = postgres.Context();
+        var result = await new DispatchBookingService(db, new(), Sessions.Clock, Options.Create(Settings), Events, Inbox).CreateAsync(Owner, input ?? Request(), default);
+        var fare = await db.TripFares.SingleAsync(x => x.TripId == result.Id);
+        fare.FareAmount ??= 100000m; // Persist a quote for completion tests; production booking pricing is unchanged.
+        await db.SaveChangesAsync();
+        return result;
     }
 }
 internal sealed class TestPresenceStore : IDriverPresenceStore

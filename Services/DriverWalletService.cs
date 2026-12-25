@@ -18,7 +18,7 @@ public sealed class DriverWalletService(IDriverWalletRepository repository)
     {
         var filter = Filter(input);
         var (items, count) = await repository.HistoryAsync(driverId, filter, ct);
-        return new(items.Select(Map).ToArray(), filter.Page, filter.PageSize, count, (long)filter.Page * filter.PageSize < count);
+        return new(items.Select(x => Map(x.Transaction, x.TripCode)).ToArray(), filter.Page, filter.PageSize, count, (long)filter.Page * filter.PageSize < count);
     }
     public static DriverWalletHistoryFilter Filter(DriverWalletHistoryInput input)
     {
@@ -37,7 +37,7 @@ public sealed class DriverWalletService(IDriverWalletRepository repository)
         };
         return new(input.Page, input.PageSize, types, from, until);
     }
-    public static DriverWalletTransactionResponse Map(DriverWalletTransaction entry)
+    public static DriverWalletTransactionResponse Map(DriverWalletTransaction entry, string? tripCode = null)
     {
         var available = entry.Type switch {
             DriverWalletTransactionType.TripIncome or DriverWalletTransactionType.WithdrawalRelease => entry.Amount,
@@ -50,7 +50,7 @@ public sealed class DriverWalletService(IDriverWalletRepository repository)
             _ => 0
         };
         return new(entry.Id, entry.Type, Money(entry.Amount), Money(available), Money(held), Money(entry.BalanceAfter),
-            Money(entry.HeldBalanceAfter), entry.TripId, entry.WithdrawalId, entry.Description, entry.CreatedAt);
+            Money(entry.HeldBalanceAfter), entry.TripId, entry.WithdrawalId, entry.Description, entry.CreatedAt, tripCode);
     }
     private static BusinessException InvalidFilter() => new("WALLET_FILTER_INVALID", "Bộ lọc lịch sử giao dịch không hợp lệ.", 400);
 }

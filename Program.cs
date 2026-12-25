@@ -70,6 +70,7 @@ builder.Services.AddScoped<IDriverBankRepository, DriverBankRepository>();
 builder.Services.AddScoped<DriverBankService>();
 builder.Services.AddScoped<IDriverWalletRepository, DriverWalletRepository>();
 builder.Services.AddScoped<DriverWalletService>();
+builder.Services.AddScoped<DriverTripWalletSettlement>();
 builder.Services.AddScoped<DriverIncomeService>();
 builder.Services.AddScoped<DriverTripHistoryService>();
 builder.Services.AddScoped<DriverNotificationRepository>();

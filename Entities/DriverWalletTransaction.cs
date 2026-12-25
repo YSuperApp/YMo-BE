@@ -5,6 +5,7 @@ public enum DriverWalletTransactionType { TripIncome = 1, PlatformFee, Withdrawa
 public sealed class DriverWalletTransaction
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    public long Sequence { get; set; }
     public Guid WalletId { get; set; }
     public DriverWalletTransactionType Type { get; set; }
     public decimal Amount { get; set; }

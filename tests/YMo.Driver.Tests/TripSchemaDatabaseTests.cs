@@ -17,6 +17,12 @@ public sealed class TripSchemaDatabaseTests(PostgresFixture postgres) : IClassFi
         var h = new DispatchTestHarness(postgres);
         var first = await h.Online(); var second = await h.Online();
         var trip = await h.Book(DispatchTestHarness.Request() with {Payment = DispatchPayment.Online});
+        await using (var paymentDb = postgres.Context())
+        {
+            var fare = await paymentDb.TripFares.SingleAsync(x => x.TripId == trip.Id);
+            fare.PaymentStatus = TripPaymentStatus.Paid; fare.PaidAt = TestData.Now;
+            await paymentDb.SaveChangesAsync();
+        }
         Assert.NotNull(await h.Run(s => s.TryOfferAsync(trip.Id, new(first.DriverId, 60, 300), default)));
         await h.Run(s => s.AcceptAsync(first.DriverId, trip.Id, default));
         await h.Run(s => s.TransitionAsync(first.DriverId, trip.Id, DispatchTripStatus.Cancelled, default));
@@ -44,9 +50,13 @@ public sealed class TripSchemaDatabaseTests(PostgresFixture postgres) : IClassFi
         Assert.NotNull(completed.VehicleId);
         Assert.Equal(TripAcceptanceType.Manual, completed.AcceptanceType);
         Assert.Equal(DispatchPayment.Online, stored.Fare!.PaymentMethod);
-        Assert.Equal(TripPaymentStatus.Pending, stored.Fare.PaymentStatus);
-        Assert.Null(stored.Fare.FareAmount); Assert.Null(stored.Fare.SettledAt);
+        Assert.Equal(TripPaymentStatus.Paid, stored.Fare.PaymentStatus);
+        Assert.Equal(100000m, stored.Fare.FareAmount); Assert.Null(stored.Fare.SettledAt);
         Assert.Equal(1, await db.TripFares.CountAsync(x => x.TripId == trip.Id));
+        var paidDriverWallet = await db.DriverWallets.SingleAsync(x => x.DriverId == second.DriverId);
+        Assert.Equal(75000m, paidDriverWallet.Balance);
+        Assert.All(await db.DriverWalletTransactions.Where(x => x.TripId == trip.Id).ToArrayAsync(),
+            entry => Assert.Equal(paidDriverWallet.Id, entry.WalletId));
     }
 
     [Fact]
