@@ -39,6 +39,8 @@ builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddCustomerPlaces(builder.Configuration);
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerTripTrackingReader>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.ICustomerTripEvents, YMo_BE.Services.Customers.CustomerTripEvents>();
 builder.Services.AddSingleton(TimeProvider.System);
 var storageProvider = builder.Configuration["FileStorage:Provider"] ?? "Local";
 if (!storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase) && !storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase))
@@ -179,6 +181,11 @@ app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous();
+// Customer Long Polling keeps bearer credentials in request headers, not URL query parameters.
+app.MapHub<CustomerTripHub>("/hubs/customer-trips", o => {
+    o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
+    o.CloseOnAuthenticationExpiration = true;
+});
 app.MapHub<DriverSessionHub>("/hubs/driver-sessions", o => { o.CloseOnAuthenticationExpiration = true; });
 app.Run();
 

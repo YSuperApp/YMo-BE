@@ -13,7 +13,7 @@ namespace YMo_BE.Services.Customers;
 // New quote-bound bookings enter the same dispatcher as driver-facing trips.
 public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
     IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
-    DispatchBookingService dispatchBookings)
+    DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null)
 {
     private void RequireEnabled() {
         if(!env.IsDevelopment()||!config.GetValue<bool>("CustomerBookings:Enabled"))
@@ -125,6 +125,7 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
             DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Unmatched=>"unmatched",_=>"arrived"};
         return new(trip.Id,trip.TripCode,status,trip.BookingVersion,service,trip.PickupLabel,trip.DestinationLabel,distance,duration,
             checked((long)amount),CustomerFarePolicy.Currency,"cash",trip.Fare.PaymentStatus==TripPaymentStatus.Cancelled?"cancelled":
-            trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct));
+            trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct),
+            tracking is null ? null : await tracking.ReadAsync(trip,assignment,ct));
     }
 }
