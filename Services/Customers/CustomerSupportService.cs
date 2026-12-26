@@ -6,12 +6,12 @@ using YMo_BE.Helpers;
 
 namespace YMo_BE.Services.Customers;
 
-public sealed class CustomerSupportService(AppDbContext db, IHostEnvironment env, IConfiguration config, TimeProvider clock)
+public sealed class CustomerSupportService(AppDbContext db, IHostEnvironment env, TimeProvider clock)
 {
     private static BusinessException Unavailable() => new("SUPPORT_UNAVAILABLE", "Hỗ trợ YMo chưa khả dụng.", 503);
     private async Task RequireEnabledAsync(CancellationToken ct)
     {
-        if (!env.IsDevelopment() || !config.GetValue<bool>("CustomerSupport:Enabled")) throw Unavailable();
+        if (!env.IsDevelopment()) throw Unavailable();
         try
         {
             if (!(await db.Database.GetAppliedMigrationsAsync(ct)).Contains(CustomerSupportInitialization.Migration)) throw Unavailable();
