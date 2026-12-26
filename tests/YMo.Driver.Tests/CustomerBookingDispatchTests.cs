@@ -61,6 +61,79 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         Assert.Equal("pending-dispatch", (await Service(retryDb, h, tokens, null).CreateAsync(owner, input, default)).Status);
     }
 
+    [Fact] public async Task CashConfirmationAndReceiptAreAtomicOwnerScopedAndIdempotent()
+    {
+        var h = new DispatchTestHarness(postgres);
+        var driver = await h.Online();
+        var owner = new CustomerIdentity("fixture-customer", Guid.NewGuid().ToString("N"));
+        var stranger = new CustomerIdentity(owner.Issuer, Guid.NewGuid().ToString("N"));
+        var tokens = new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db = postgres.Context();
+        var service = Service(db, h, tokens, null);
+        var initial = await service.CreateAsync(owner, Input(tokens,owner), default);
+        Assert.Equal("pending", initial.PaymentStatus); Assert.Null(initial.Receipt);
+        Assert.Null((await service.LatestCompletedAsync(owner,default)).Trip);
+        Assert.NotNull(await h.Run(s => s.TryOfferAsync(initial.Id, new(driver.DriverId, 120, 700), default)));
+        await h.Run(s => s.AcceptAsync(driver.DriverId, initial.Id, default));
+        await h.Run(s => s.TransitionAsync(driver.DriverId,initial.Id,DispatchTripStatus.Arrived,default));
+        await h.Run(s => s.TransitionAsync(driver.DriverId,initial.Id,DispatchTripStatus.InProgress,default));
+        Assert.Equal("pending",(await service.GetAsync(owner,initial.Id,default)).PaymentStatus);
+        var wrong=await Assert.ThrowsAsync<BusinessException>(()=>h.Run(s=>s.TransitionAsync(Guid.NewGuid(),initial.Id,DispatchTripStatus.Completed,default)));
+        Assert.Equal(404,wrong.StatusCode);
+        await Task.WhenAll(h.Run(s => s.TransitionAsync(driver.DriverId,initial.Id,DispatchTripStatus.Completed,default)),
+            h.Run(s => s.TransitionAsync(driver.DriverId,initial.Id,DispatchTripStatus.Completed,default)));
+        var completed=await service.GetAsync(owner,initial.Id,default);
+        Assert.Equal("completed",completed.Status); Assert.Equal("paid",completed.PaymentStatus); Assert.Equal(12000,completed.Amount);
+        Assert.NotNull(completed.Receipt); Assert.Equal(completed.Receipt.CompletedAt,completed.Receipt.PaidAt); Assert.NotNull(completed.Receipt.Driver);
+        Assert.Null(completed.Driver); Assert.Null(completed.Tracking);
+        Assert.Equal(completed.Id,(await service.LatestCompletedAsync(owner,default)).Trip!.Id);
+        Assert.Null((await service.LatestCompletedAsync(stranger,default)).Trip);
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.GetAsync(stranger,initial.Id,default))).StatusCode);
+        var ledger=await db.DriverWalletTransactions.AsNoTracking().Where(x=>x.TripId==initial.Id).ToListAsync();
+        Assert.Single(ledger); Assert.Equal(YMo_BE.Entities.DriverWalletTransactionType.PlatformFee,ledger[0].Type);
+        // A legacy completed row without recorded cash confirmation remains unpaid; reading never backfills.
+        await db.TripFares.Where(x=>x.TripId==initial.Id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.PaymentStatus,TripPaymentStatus.Pending).SetProperty(x=>x.PaidAt,(DateTimeOffset?)null));
+        var legacy=await service.GetAsync(owner,initial.Id,default); Assert.Equal("pending",legacy.PaymentStatus); Assert.Null(legacy.Receipt!.PaidAt);
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,initial.Id,DispatchTripStatus.Completed,default));
+        Assert.Equal("pending",(await service.GetAsync(owner,initial.Id,default)).PaymentStatus);
+    }
+
+    [Fact] public async Task FailedWalletPostingRollsBackCashConfirmationAndAllowsRetry()
+    {
+        var h=new DispatchTestHarness(postgres); var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var service=Service(db,h,tokens,null);
+        var trip=await service.CreateAsync(owner,Input(tokens,owner),default);
+        Assert.NotNull(await h.Run(s=>s.TryOfferAsync(trip.Id,new(driver.DriverId,120,700),default)));
+        await h.Run(s=>s.AcceptAsync(driver.DriverId,trip.Id,default));
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Arrived,default));
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.InProgress,default));
+        await db.TripFares.Where(x=>x.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PlatformSubsidyAmount,1m));
+        var conflict=await Assert.ThrowsAsync<BusinessException>(()=>h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Completed,default)));
+        Assert.Equal("TRIP_SUBSIDY_NOT_SUPPORTED",conflict.Code);
+        var state=await service.GetAsync(owner,trip.Id,default);
+        Assert.Equal("in-progress",state.Status); Assert.Equal("pending",state.PaymentStatus); Assert.Null(state.Receipt);
+        Assert.Empty(await db.DriverWalletTransactions.AsNoTracking().Where(x=>x.TripId==trip.Id).ToListAsync());
+        await db.TripFares.Where(x=>x.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PlatformSubsidyAmount,(decimal?)null));
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Completed,default));
+        Assert.Equal("paid",(await service.GetAsync(owner,trip.Id,default)).PaymentStatus);
+    }
+
+    [Fact] public async Task CancelledCashBookingNeverProducesPaidReceipt()
+    {
+        var h=new DispatchTestHarness(postgres);
+        var owner=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var service=Service(db,h,tokens,null);
+        var trip=await service.CreateAsync(owner,Input(tokens,owner),default);
+        var cancelled=await service.CancelAsync(owner,trip.Id,default);
+        Assert.Equal("cancelled",cancelled.PaymentStatus); Assert.Null(cancelled.Receipt);
+        Assert.Null((await service.LatestCompletedAsync(owner,default)).Trip);
+    }
+
     private static CreateCustomerBookingInput Input(CustomerQuoteTokens tokens, CustomerIdentity owner)
     {
         var route = new CustomerRouteInput(new(10.7769, 106.7009), new(10.7901, 106.6809), "TWO_WHEELER");

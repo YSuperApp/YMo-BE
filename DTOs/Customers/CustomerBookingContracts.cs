@@ -14,10 +14,13 @@ public sealed record CreateCustomerBookingInput(
 
 public sealed record CustomerBookingResponse(Guid Id, string TripCode, string Status, int Version, string ServiceId,
     string PickupLabel, string DestinationLabel, int DistanceMeters, int DurationSeconds, long Amount, string Currency,
-    string PaymentMethod, string PaymentStatus, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SearchUntil = null, CustomerAssignedDriver? Driver = null, CustomerTripTracking? Tracking = null);
+    string PaymentMethod, string PaymentStatus, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SearchUntil = null, CustomerAssignedDriver? Driver = null, CustomerTripTracking? Tracking = null, CustomerTripReceipt? Receipt = null);
 public sealed record CustomerAssignedDriver(string? Name, decimal Rating, string? VehicleBrand, string? VehicleColor, string? LicensePlate);
 public sealed record CustomerActiveBookingResponse(CustomerBookingResponse? Trip);
 
 public sealed record CustomerTrackingPoint(double Latitude, double Longitude);
 public sealed record CustomerDriverPosition(double Latitude, double Longitude, DateTimeOffset ObservedAt, DateTimeOffset ExpiresAt);
 public sealed record CustomerTripTracking(CustomerTrackingPoint Pickup, CustomerTrackingPoint Destination, DateTimeOffset SnapshotAt, CustomerDriverPosition? DriverPosition);
+
+// Informational fare receipt, never a tax invoice or proof of an online payment.
+public sealed record CustomerTripReceipt(DateTimeOffset CompletedAt, DateTimeOffset? PaidAt, CustomerAssignedDriver? Driver);
