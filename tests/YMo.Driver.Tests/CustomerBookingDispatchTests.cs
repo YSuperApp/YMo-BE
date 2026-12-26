@@ -134,6 +134,90 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         Assert.Null((await service.LatestCompletedAsync(owner,default)).Trip);
     }
 
+    [Fact]
+    public async Task RatingRequiresOwnedPaidCompletedTripAndIsImmutableAndRecoverable()
+    {
+        var h=new DispatchTestHarness(postgres); var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        var foreign=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var ratings=Ratings(db,h);
+        var service=Service(db,h,tokens,null,ratings);
+        var trip=await service.CreateAsync(owner,Input(tokens,owner),default);
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>ratings.SubmitAsync(foreign,trip.Id,new(4),default))).StatusCode);
+        Assert.Equal("TRIP_NOT_RATABLE",(await Assert.ThrowsAsync<BusinessException>(()=>ratings.SubmitAsync(owner,trip.Id,new(4),default))).Code);
+        await Finish(h,driver.DriverId,trip.Id);
+        var completed=await service.GetAsync(owner,trip.Id,default);
+        Assert.True(completed.Receipt!.CanRate); Assert.Null(completed.Receipt.Rating);
+        Assert.Equal("paid",completed.PaymentStatus);
+        foreach(var bad in new [] {new CreateCustomerRatingInput(0),new(6),new(4,new string('x',501)),new(4,"bad\0comment")})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>ratings.SubmitAsync(owner,trip.Id,bad,default))).StatusCode);
+        // No paid timestamp -> no rating, and the receipt is still available.
+        await db.TripFares.Where(t=>t.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PaymentStatus,TripPaymentStatus.Pending).SetProperty(f=>f.PaidAt,(DateTimeOffset?)null));
+        Assert.False((await service.GetAsync(owner,trip.Id,default)).Receipt!.CanRate);
+        Assert.Equal("TRIP_NOT_RATABLE",(await Assert.ThrowsAsync<BusinessException>(()=>ratings.SubmitAsync(owner,trip.Id,new(4),default))).Code);
+        await db.TripFares.Where(t=>t.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PaymentStatus,TripPaymentStatus.Paid).SetProperty(f=>f.PaidAt,completed.Receipt.PaidAt));
+        Assert.Equal(503,(await Assert.ThrowsAsync<BusinessException>(()=>Ratings(db,h,false).SubmitAsync(owner,trip.Id,new(4),default))).StatusCode);
+        var ledgerBefore=await db.DriverWalletTransactions.CountAsync(x=>x.TripId==trip.Id);
+        var saved=await ratings.SubmitAsync(owner,trip.Id,new(2,"  Fixture comment  "),default);
+        Assert.Equal(2,saved.Stars);Assert.Equal("Fixture comment",saved.Comment);
+        await using var retry=postgres.Context();
+        Assert.Equal(saved,await Ratings(retry,h).SubmitAsync(owner,trip.Id,new(2,"Fixture comment"),default));
+        Assert.Equal("TRIP_ALREADY_RATED",(await Assert.ThrowsAsync<BusinessException>(()=>Ratings(retry,h).SubmitAsync(owner,trip.Id,new(5),default))).Code);
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>Ratings(retry,h).SubmitAsync(foreign,trip.Id,new(2),default))).StatusCode);
+        var recovered=(await service.LatestCompletedAsync(owner,default)).Trip!.Receipt!;
+        Assert.False(recovered.CanRate);Assert.Equal(saved,recovered.Rating);
+        Assert.Equal(1,await db.CustomerTripRatings.CountAsync(x=>x.TripId==trip.Id));
+        var profile=await db.DriverProfiles.AsNoTracking().SingleAsync(x=>x.Id==driver.DriverId);
+        Assert.Equal(1,profile.RatingCount);Assert.Equal(2m,profile.AverageRating);
+        Assert.Equal(ledgerBefore,await db.DriverWalletTransactions.CountAsync(x=>x.TripId==trip.Id));
+    }
+
+    [Fact]
+    public async Task RatingsAcrossTripsSerializeAndPreserveExistingAggregateWithoutRoundingDrift()
+    {
+        var h=new DispatchTestHarness(postgres); var driver=await h.Online();
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        var owner1=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        var owner2=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        await using var db=postgres.Context();
+        await db.DriverProfiles.Where(d=>d.Id==driver.DriverId).ExecuteUpdateAsync(x=>x.SetProperty(d=>d.AverageRating,4.25m).SetProperty(d=>d.RatingCount,2));
+        var first=await Service(db,h,tokens,null).CreateAsync(owner1,Input(tokens,owner1),default);
+        await Finish(h,driver.DriverId,first.Id);
+        await using var next=postgres.Context();
+        var second=await Service(next,h,tokens,null).CreateAsync(owner2,Input(tokens,owner2),default);
+        await Finish(h,driver.DriverId,second.Id);
+        async Task<CustomerTripRatingResponse> Submit(CustomerIdentity owner,Guid id,int stars){
+            await using var context=postgres.Context();return await Ratings(context,h).SubmitAsync(owner,id,new(stars),default);
+        }
+        var results=await Task.WhenAll(Submit(owner1,first.Id,1),Submit(owner1,first.Id,1),Submit(owner2,second.Id,5));
+        Assert.Equal(results[0],results[1]);
+        var rows=await db.CustomerTripRatings.AsNoTracking().Where(x=>x.DriverId==driver.DriverId).ToListAsync();
+        Assert.Equal(2,rows.Count);Assert.Equal(2,rows.Sum(x=>x.LegacyRatingCount));Assert.Equal(8.5m,rows.Sum(x=>x.LegacyRatingTotal));
+        var profile=await db.DriverProfiles.AsNoTracking().SingleAsync(x=>x.Id==driver.DriverId);
+        Assert.Equal(4,profile.RatingCount);Assert.Equal(3.63m,profile.AverageRating);
+        // Third vote uses 14.5 historical+new stars, not 3.63*4.
+        await using var thirdDb=postgres.Context();
+        var third=await Service(thirdDb,h,tokens,null).CreateAsync(owner1,Input(tokens,owner1),default);
+        await Finish(h,driver.DriverId,third.Id);
+        await Submit(owner1,third.Id,2);
+        profile=await db.DriverProfiles.AsNoTracking().SingleAsync(x=>x.Id==driver.DriverId);
+        Assert.Equal(5,profile.RatingCount);Assert.Equal(3.30m,profile.AverageRating);
+    }
+
+    private static async Task Finish(DispatchTestHarness h,Guid driverId,Guid tripId)
+    {
+        Assert.NotNull(await h.Run(s=>s.TryOfferAsync(tripId,new(driverId,120,700),default)));
+        await h.Run(s=>s.AcceptAsync(driverId,tripId,default));
+        await h.Run(s=>s.TransitionAsync(driverId,tripId,DispatchTripStatus.Arrived,default));
+        await h.Run(s=>s.TransitionAsync(driverId,tripId,DispatchTripStatus.InProgress,default));
+        await h.Run(s=>s.TransitionAsync(driverId,tripId,DispatchTripStatus.Completed,default));
+    }
+    private static CustomerRatingService Ratings(YMo_BE.Data.AppDbContext db,DispatchTestHarness h,bool enabled=true)
+        =>new(db,h.Sessions.Clock,new DevEnvironment(),new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string,string?> {["CustomerBookings:Enabled"]="true",["CustomerRatings:Enabled"]=enabled?"true":"false"}).Build());
+
     private static CreateCustomerBookingInput Input(CustomerQuoteTokens tokens, CustomerIdentity owner)
     {
         var route = new CustomerRouteInput(new(10.7769, 106.7009), new(10.7901, 106.6809), "TWO_WHEELER");
@@ -142,12 +226,12 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         return new(Guid.NewGuid(), quote.QuoteId, "motorbike", route, "Fixture pickup", "Fixture destination", "cash");
     }
 
-    private static CustomerBookingService Service(YMo_BE.Data.AppDbContext db, DispatchTestHarness h, CustomerQuoteTokens tokens, string? legacySetting)
+    private static CustomerBookingService Service(YMo_BE.Data.AppDbContext db, DispatchTestHarness h, CustomerQuoteTokens tokens, string? legacySetting, CustomerRatingService? ratings=null)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
             ["CustomerBookings:Enabled"] = "true", ["CustomerBookings:DispatchEnabled"] = legacySetting }).Build();
         return new(db, tokens, new(), Options.Create(h.Settings), h.Sessions.Clock, new DevEnvironment(), config,
-            new DispatchBookingService(db, new(), h.Sessions.Clock, Options.Create(h.Settings), h.Events, h.Inbox, h.Sessions.Service(db)));
+            new DispatchBookingService(db, new(), h.Sessions.Clock, Options.Create(h.Settings), h.Events, h.Inbox, h.Sessions.Service(db)),ratings:ratings);
     }
 
     private sealed class DevEnvironment : IHostEnvironment

@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<DriverWithdrawal> DriverWithdrawals => Set<DriverWithdrawal>();
     public DbSet<DispatchTrip> DispatchTrips => Set<DispatchTrip>();
     public DbSet<TripAssignment> TripAssignments => Set<TripAssignment>();
+    public DbSet<CustomerTripRating> CustomerTripRatings => Set<CustomerTripRating>();
     public DbSet<TripFare> TripFares => Set<TripFare>();
     public DbSet<FareRateTier> FareRateTiers => Set<FareRateTier>();
 

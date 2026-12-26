@@ -23,4 +23,4 @@ public sealed record CustomerDriverPosition(double Latitude, double Longitude, D
 public sealed record CustomerTripTracking(CustomerTrackingPoint Pickup, CustomerTrackingPoint Destination, DateTimeOffset SnapshotAt, CustomerDriverPosition? DriverPosition);
 
 // Informational fare receipt, never a tax invoice or proof of an online payment.
-public sealed record CustomerTripReceipt(DateTimeOffset CompletedAt, DateTimeOffset? PaidAt, CustomerAssignedDriver? Driver);
+public sealed record CustomerTripReceipt(DateTimeOffset CompletedAt, DateTimeOffset? PaidAt, CustomerAssignedDriver? Driver, bool CanRate = false, CustomerTripRatingResponse? Rating = null);
