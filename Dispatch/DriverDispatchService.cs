@@ -163,6 +163,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             if (target == DispatchTripStatus.Completed) {
                 ApplyCompletionFee(trip.Fare);
                 assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;
+                CustomerCashPayment.ConfirmOnCompletion(trip, now);
                 await wallet.PostAsync(driverId, trip, now, ct);
             }
             if (target == DispatchTripStatus.Cancelled)
