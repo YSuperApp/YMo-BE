@@ -106,13 +106,13 @@ public sealed class DriverTopUpService(AppDbContext db, IPayOsGateway gateway, I
         } else if (payment.Status is "CANCELLED" or "EXPIRED") topUp.Status = payment.Status == "CANCELLED" ? "Cancelled" : "Expired";
         // Older provider responses must not revert a terminal or paid local state.
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
-        return Map(topUp, topUp.Status == "Pending" ? payment.CheckoutUrl : null, payment.QrCode);
+        return Map(topUp, topUp.Status == "Pending" ? payment.CheckoutUrl : null, payment.QrCode, payment.PaymentDetails);
     }
     private async Task<DriverProfile> LockDriver(Guid id, CancellationToken ct) =>
         await db.DriverProfiles.FromSqlInterpolated($"SELECT * FROM \"DriverProfiles\" WHERE \"Id\" = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
         ?? throw new BusinessException("DRIVER_NOT_FOUND", "Không tìm thấy tài xế.", 404);
     private void Enabled() {if (!options.Value.Enabled) throw new BusinessException("PAYOS_DISABLED", "Nạp tiền chưa sẵn sàng. Vui lòng thử lại sau.", 503);}
-    private static DriverTopUpResponse Map(DriverWalletTopUp x, string? checkoutUrl = null, string? qrCode = null) => new(x.Id, x.Amount.ToString(CultureInfo.InvariantCulture), x.Status, checkoutUrl, x.CreatedAt, x.PaidAt, x.Status == "Pending" ? qrCode : null);
+    private static DriverTopUpResponse Map(DriverWalletTopUp x, string? checkoutUrl = null, string? qrCode = null, DriverTopUpPaymentDetails? paymentDetails = null) => new(x.Id, x.Amount.ToString(CultureInfo.InvariantCulture), x.Status, checkoutUrl, x.CreatedAt, x.PaidAt, x.Status == "Pending" ? qrCode : null, x.Status == "Pending" ? paymentDetails : null);
     private static void ValidatePayment(DriverWalletTopUp topUp, PayOsPayment payment) {
         if (payment.OrderCode != topUp.OrderCode || payment.Amount != topUp.Amount || !PayOsGateway.ValidCheckout(payment.CheckoutUrl, payment.PaymentLinkId) || payment.AmountPaid < 0) throw Mismatch();
     }

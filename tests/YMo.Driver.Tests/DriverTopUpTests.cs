@@ -76,11 +76,14 @@ public sealed class DriverTopUpTests(PostgresFixture postgres) : IClassFixture<P
         gateway.CreateQr = "0002010102126304ABCD";
         var created = await service.CreateAsync(driver, new(Guid.NewGuid(), 50000), default);
         Assert.Equal(gateway.CreateQr, created.QrCode);
+        Assert.Equal("TEST MERCHANT", created.PaymentDetails?.AccountName);
         var restored = await service.ReadAsync(driver, created.Id, default);
         Assert.Null(restored.QrCode);
+        Assert.Null(restored.PaymentDetails);
         Assert.Null(db.Model.FindEntityType(typeof(DriverWalletTopUp))!.FindProperty("QrCode"));
         gateway.Paid = true;
-        Assert.Null((await service.ReadAsync(driver, created.Id, default)).QrCode);
+        var paid = await service.ReadAsync(driver, created.Id, default);
+        Assert.Null(paid.QrCode); Assert.Null(paid.PaymentDetails);
     }
 
     [Fact] public async Task Invalid_qr_instructions_cannot_be_returned_or_credit_wallet()
@@ -252,7 +255,8 @@ public sealed class DriverTopUpTests(PostgresFixture postgres) : IClassFixture<P
         public async Task<PayOsPayment> CreateAsync(long code, long amount, Guid id, CancellationToken ct) {
             CreateCalls++;
             if (FailCreate) throw new BusinessException("PAYOS_UNAVAILABLE", "test-only unavailable", 503);
-            orders.TryAdd(code, amount); return (await ReadAsync(code, ct)) with {QrCode = CreateQr};
+            orders.TryAdd(code, amount); return (await ReadAsync(code, ct)) with {QrCode = CreateQr,
+                PaymentDetails = CreateQr is null ? null : new("970422", "113366668888", "TEST MERCHANT", $"NAP VI {code}", DateTimeOffset.UtcNow.AddMinutes(30))};
         }
         public Task<PayOsPayment> ReadAsync(long code, CancellationToken ct) {
             if (!orders.TryGetValue(code, out var amount)) throw new BusinessException("PAYOS_UNAVAILABLE", "test-only missing provider order", 503);

@@ -48,6 +48,12 @@ public sealed class DriverTopUpGatewayTests
         var handler = new RecoveryHandler(false); using var http = new HttpClient(handler);
         var payment = await new PayOsGateway(http, Options.Create(Settings)).CreateAsync(1000000000000L, 50000, Guid.NewGuid(), default);
         Assert.Equal("0002010102126304ABCD", payment.QrCode);
+        Assert.NotNull(payment.PaymentDetails);
+        Assert.Equal("970422", payment.PaymentDetails.BankBin);
+        Assert.Equal("test-account", payment.PaymentDetails.AccountNumber);
+        Assert.Equal("Test Merchant", payment.PaymentDetails.AccountName);
+        Assert.Equal("NAP VI", payment.PaymentDetails.Description);
+        Assert.Equal(handler.RequestedExpiry, payment.PaymentDetails.ExpiresAt.ToUnixTimeSeconds());
         Assert.Equal(new[] {"POST", "GET"}, handler.Methods);
     }
     [Fact] public async Task Interrupted_cancel_reconciles_a_paid_order_instead_of_assuming_cancellation()
@@ -60,11 +66,16 @@ public sealed class DriverTopUpGatewayTests
     private sealed class RecoveryHandler(bool failPost = true, string status = "PENDING") : HttpMessageHandler
     {
         public List<string> Methods {get;} = [];
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public long? RequestedExpiry {get; private set;}
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Methods.Add(request.Method.Method);
             Assert.Equal("api-merchant.payos.vn", request.RequestUri!.Host);
             if (request.Method == HttpMethod.Post && failPost) throw new HttpRequestException("Simulated interrupted response");
+            if (request.Method == HttpMethod.Post) {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                RequestedExpiry = body.RootElement.GetProperty("expiredAt").GetInt64();
+            }
             object data = request.Method == HttpMethod.Post ? new CreatePaymentLinkResponse {
                 Bin = "970422", AccountNumber = "test-account", AccountName = "Test Merchant", Amount = 50000,
                 OrderCode = 1000000000000L, Currency = "VND", Description = "NAP VI", PaymentLinkId = "11111111111141118111111111111111",
@@ -76,7 +87,7 @@ public sealed class DriverTopUpGatewayTests
             using var signer = new PayOSClient(Settings.ClientId, Settings.ApiKey, Settings.ChecksumKey);
             var signature = signer.Crypto.CreateSignatureFromObject(data, Settings.ChecksumKey);
             var json = JsonSerializer.Serialize(new {code = "00", desc = "success", data, signature});
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {Content = new StringContent(json, Encoding.UTF8, "application/json")});
+            return new HttpResponseMessage(HttpStatusCode.OK) {Content = new StringContent(json, Encoding.UTF8, "application/json")};
         }
     }
 }
