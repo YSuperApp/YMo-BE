@@ -137,9 +137,13 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
             receipt=new(completedAt,trip.Fare.PaymentStatus==TripPaymentStatus.Paid?trip.Fare.PaidAt:null,
                 await ReadAssignedDriverAsync(completedAssignment,ct),rating.CanRate,rating.Rating);
         }
+        CustomerTripCancellation? cancellation = trip.Status == DispatchTripStatus.Cancelled
+            ? new(trip.CancelledBy switch { TripCancellationActor.Customer => "customer", TripCancellationActor.Driver => "driver",
+                TripCancellationActor.System => "system", TripCancellationActor.Admin => "admin", _ => null }, trip.EndedAt)
+            : null;
         return new(trip.Id,trip.TripCode,status,trip.BookingVersion,service,trip.PickupLabel,trip.DestinationLabel,distance,duration,
             checked((long)amount),CustomerFarePolicy.Currency,"cash",trip.Fare.PaymentStatus==TripPaymentStatus.Cancelled?"cancelled":
             trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct),
-            tracking is null ? null : await tracking.ReadAsync(trip,assignment,ct),receipt);
+            tracking is null ? null : await tracking.ReadAsync(trip,assignment,ct),receipt,cancellation);
     }
 }

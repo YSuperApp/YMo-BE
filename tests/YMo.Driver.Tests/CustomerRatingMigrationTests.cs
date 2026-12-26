@@ -13,12 +13,12 @@ public sealed class CustomerRatingMigrationTests
         await using var fixture=new RatingMigrationFixture("20261225095919_RemoveDriverTopUpQrPayload");
         await fixture.Start();
         await using var db=fixture.Inner.Context();
-        Assert.Equal(new[]{CustomerRatingInitialization.Migration,CustomerProfileInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(new[]{CustomerRatingInitialization.Migration,CustomerProfileInitialization.Migration,CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
         Assert.Equal("unrelated-migration-pending",await CustomerRatingInitialization.MigrateAsync(db,default));
         await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(CustomerRatingInitialization.Migration);
         Assert.Equal("unrelated-migration-pending",await CustomerRatingInitialization.MigrateAsync(db,default));
         Assert.Empty(await db.CustomerTripRatings.AsNoTracking().ToListAsync());
-        Assert.Equal(new[]{CustomerProfileInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(new[]{CustomerProfileInitialization.Migration,CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
     }
 
     [Fact]

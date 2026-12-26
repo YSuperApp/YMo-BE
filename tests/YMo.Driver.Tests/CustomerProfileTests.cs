@@ -35,9 +35,11 @@ public sealed class CustomerProfileTests(PostgresFixture postgres) : IClassFixtu
         try
         {
             await using var db = fixture.Context();
-            Assert.Equal(new[]{CustomerProfileInitialization.Migration}, await db.Database.GetPendingMigrationsAsync());
-            Assert.Equal("ready", await CustomerProfileInitialization.MigrateAsync(db, default));
-            Assert.Equal("ready", await CustomerProfileInitialization.MigrateAsync(db, default));
+            Assert.Equal(new[]{CustomerProfileInitialization.Migration,CustomerSupportInitialization.Migration}, await db.Database.GetPendingMigrationsAsync());
+            Assert.Equal("unrelated-migration-pending", await CustomerProfileInitialization.MigrateAsync(db, default));
+            await db.GetService<IMigrator>().MigrateAsync(CustomerProfileInitialization.Migration);
+            Assert.Equal("unrelated-migration-pending", await CustomerProfileInitialization.MigrateAsync(db, default));
+            Assert.Equal("ready", await CustomerSupportInitialization.MigrateAsync(db, default));
             Assert.Empty(await db.Set<CustomerProfile>().ToListAsync());
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());
             var snapshot = db.GetService<IMigrationsAssembly>().ModelSnapshot!.Model;
