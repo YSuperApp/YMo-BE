@@ -1,5 +1,11 @@
 # Driver PayOS wallet top-ups
 
+## Payment details revision (2026-12-26)
+- Add optional transient `paymentDetails` to `DriverTopUpResponse`/`PayOsPayment`: `bankBin`, `accountNumber`, `accountName`, `description`, `expiresAt`. Recipient fields are copied from the SDK-verified creation response for the same separately verified order/amount/link. Expiry is the exact Unix-second deadline sent in the create request, returned as ISO-8601 in the API.
+- Service returns details only for Pending intents; ordinary status reads, ambiguous create recovery and terminal states do not fabricate details. App preserves the fields in the same owner/intent memory as QR and clears them on cancellation/terminal status. No persistence/schema changes or settlement changes.
+- Restart/redeploy the backend, reload the driver app and create a new top-up for full details/countdown. A previously created intent without transient details remains checkable/settleable.
+- Validation: 27 focused backend top-up tests pass on fixture-created local PostgreSQL databases; 24 driver tests, TypeScript and ESLint pass. No application database mutation, live merchant call, transfer or deployment performed. Physical-device verification remains pending.
+
 ## Native QR revision
 - User requires an in-app QR page, with no browser or provider branding. Create responses now retain the exact SDK-verified `qrCode`, tied to the separate signed status lookup's order/amount/link. The app renders it locally and only uses IDs in navigation.
 - Final user preference removes durable QR storage: follow-up migration `20261225095919_RemoveDriverTopUpQrPayload` drops the temporary QR column added by `20261225094413_AddDriverTopUpQrPayload`. Final table has 8 fields. PaymentLinkId and CheckoutUrl remain removed. Only create responses and owner-scoped app memory carry QR; status reads have null QR. Existing settlement/idempotency rules are unchanged.

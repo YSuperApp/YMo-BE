@@ -32,11 +32,13 @@ public sealed class CustomerSupportTests(PostgresFixture postgres) : IClassFixtu
         await fixture.InitializeAsync();
         try {
             await using var db=fixture.Context();
-            Assert.Equal(new[]{CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+            Assert.Equal(new[]{"20261226080314_AddAdminStaffManagement",CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
             var service=new CustomerSupportService(db,new Microsoft.Extensions.Hosting.Internal.HostingEnvironment{EnvironmentName="Development"},TimeProvider.System);
             var unavailable=await Assert.ThrowsAsync<BusinessException>(()=>service.ListAsync(new CustomerIdentity("fixture","owner"),default));
             Assert.Equal("SUPPORT_UNAVAILABLE",unavailable.Code);
             Assert.Equal(503,unavailable.StatusCode);
+            Assert.Equal("unrelated-migration-pending",await CustomerSupportInitialization.MigrateAsync(db,default));
+            await db.GetService<IMigrator>().MigrateAsync("20261226080314_AddAdminStaffManagement");
             Assert.Equal("ready",await CustomerSupportInitialization.MigrateAsync(db,default));
             Assert.Equal("ready",await CustomerSupportInitialization.MigrateAsync(db,default));
             Assert.Empty(await db.CustomerSupportRequests.ToListAsync());

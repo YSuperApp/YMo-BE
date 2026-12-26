@@ -36,11 +36,18 @@ public static class DriverAuthentication
                     return;
                 }
                 Configure(o, admin, allowHub: false);
+                o.Events = AdminAuthentication.Events();
             });
         services.AddAuthorization(o => {
             o.AddPolicy(DriverPolicy, p => p.AddAuthenticationSchemes(DriverScheme).RequireAuthenticatedUser()
                 .RequireRole("Driver").RequireAssertion(c => Guid.TryParse(c.User.FindFirstValue("driver_id"), out var id) && id != Guid.Empty));
             o.AddPolicy(AdminPolicy, p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser().RequireRole("YMoAdmin"));
+            o.AddPolicy(AdminAuthentication.SessionPolicy, p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser()
+                .RequireRole("YMoAdmin").RequireClaim("admin_id").RequireClaim("admin_stamp"));
+            foreach (var permission in AdminPermissionCodes.All)
+                o.AddPolicy(permission, p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser().RequireRole("YMoAdmin")
+                    .RequireAssertion(c => !c.User.HasClaim(claim => claim.Type == "admin_id") ||
+                        c.User.HasClaim("is_super_admin", "true") || c.User.HasClaim("permission", permission)));
         });
         return services;
     }
