@@ -19,12 +19,13 @@ var seedAdmin = args.Contains("--seed-admin", StringComparer.Ordinal);
 if (seedAdmin && (seedDriverDemo || migrateDriverFiles)) throw new InvalidOperationException("Chạy --seed-admin riêng với các lệnh bảo trì khác.");
 if (seedDriverDemo && migrateDriverFiles) throw new InvalidOperationException("Chạy seed demo và chuyển file bằng hai lệnh riêng.");
 var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-driver-demo" or "--migrate-driver-files-to-cloudinary" or "--seed-admin")).ToArray());
-var clientOrigins = new AllowedClientOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>());
+var clientOrigins = new AllowedClientOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>(),
+    builder.Configuration.GetSection("AdminAuth:AllowedOrigins").Get<string[]>());
 builder.Services.AddSingleton(clientOrigins);
 builder.Services.AddCors(o => o.AddPolicy(AllowedClientOrigins.PolicyName, policy =>
     policy.SetIsOriginAllowed(clientOrigins.IsAllowed).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddCors(o => o.AddPolicy(AdminAuthentication.CorsPolicy, policy =>
-    policy.SetIsOriginAllowed(clientOrigins.IsAllowed).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
+    policy.SetIsOriginAllowed(clientOrigins.IsAdminAllowed).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o => {
@@ -55,6 +56,7 @@ builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSes
 builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.GetSection("AdminJwt"));
 builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
+builder.Services.AddScoped<AdminOverviewService>();
 builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AdminAuthOptions>>(),
     Microsoft.Extensions.Options.Options.Create(sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<DriverJwtOptions>>().Get("AdminJwt"))));

@@ -44,6 +44,8 @@ public static class DriverAuthentication
             o.AddPolicy(AdminPolicy, p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser().RequireRole("YMoAdmin"));
             o.AddPolicy(AdminAuthentication.SessionPolicy, p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser()
                 .RequireRole("YMoAdmin").RequireClaim("admin_id").RequireClaim("admin_stamp"));
+            o.AddPolicy("AdminOverview", p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser()
+                .RequireRole("YMoAdmin").RequireClaim("is_super_admin", "true"));
             foreach (var permission in AdminPermissionCodes.All)
                 o.AddPolicy(permission, p => p.AddAuthenticationSchemes(AdminScheme).RequireAuthenticatedUser().RequireRole("YMoAdmin")
                     .RequireAssertion(c => !c.User.HasClaim(claim => claim.Type == "admin_id") ||
