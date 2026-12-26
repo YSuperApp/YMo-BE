@@ -39,6 +39,7 @@ builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddCustomerPlaces(builder.Configuration);
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerRatingService>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerTripTrackingReader>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.ICustomerTripEvents, YMo_BE.Services.Customers.CustomerTripEvents>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -169,6 +170,7 @@ if (seedDriverDemo)
 }
 await YMo_BE.Services.Customers.CustomerFareInitialization.RunIfEnabledAsync(app);
 await YMo_BE.Services.Customers.CustomerBookingInitialization.RunIfEnabledAsync(app);
+await YMo_BE.Services.Customers.CustomerRatingInitialization.RunIfEnabledAsync(app);
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();

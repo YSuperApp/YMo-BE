@@ -356,6 +356,47 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.CustomerTripRating", b =>
+                {
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("LegacyRatingCount")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("LegacyRatingTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TripId");
+
+                    b.HasIndex("DriverId");
+
+                    b.HasIndex(new[] { "DriverId" }, "UX_CustomerTripRatings_LegacyDriver")
+                        .IsUnique()
+                        .HasFilter("\"LegacyRatingCount\" > 0");
+
+                    b.ToTable("CustomerTripRatings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerTripRatings_Legacy", "\"LegacyRatingCount\" >= 0 AND \"LegacyRatingTotal\" BETWEEN 0 AND 5.0 * \"LegacyRatingCount\"");
+
+                            t.HasCheckConstraint("CK_CustomerTripRatings_Stars", "\"Stars\" BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1138,6 +1179,21 @@ namespace YMo_BE.Migrations
                     b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
                         .WithOne("Fare")
                         .HasForeignKey("YMo_BE.Dispatch.TripFare", "TripId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.CustomerTripRating", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithOne()
+                        .HasForeignKey("YMo_BE.Entities.CustomerTripRating", "TripId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

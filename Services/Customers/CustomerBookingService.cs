@@ -13,7 +13,7 @@ namespace YMo_BE.Services.Customers;
 // New quote-bound bookings enter the same dispatcher as driver-facing trips.
 public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
     IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
-    DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null)
+    DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null, CustomerRatingService? ratings = null)
 {
     private void RequireEnabled() {
         if(!env.IsDevelopment()||!config.GetValue<bool>("CustomerBookings:Enabled"))
@@ -133,8 +133,9 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
         CustomerTripReceipt? receipt=null;
         if(trip.Status==DispatchTripStatus.Completed&&trip.EndedAt is DateTimeOffset completedAt) {
             var completedAssignment=trip.Assignments.SingleOrDefault(x=>x.Status==TripAssignmentStatus.Completed);
+            var rating=ratings is null?(CanRate:false,Rating:(CustomerTripRatingResponse?)null):await ratings.ReadForReceiptAsync(trip,completedAssignment,ct);
             receipt=new(completedAt,trip.Fare.PaymentStatus==TripPaymentStatus.Paid?trip.Fare.PaidAt:null,
-                await ReadAssignedDriverAsync(completedAssignment,ct));
+                await ReadAssignedDriverAsync(completedAssignment,ct),rating.CanRate,rating.Rating);
         }
         return new(trip.Id,trip.TripCode,status,trip.BookingVersion,service,trip.PickupLabel,trip.DestinationLabel,distance,duration,
             checked((long)amount),CustomerFarePolicy.Currency,"cash",trip.Fare.PaymentStatus==TripPaymentStatus.Cancelled?"cancelled":
