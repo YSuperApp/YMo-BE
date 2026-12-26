@@ -180,7 +180,6 @@ await YMo_BE.Services.Customers.CustomerFareInitialization.RunIfEnabledAsync(app
 await YMo_BE.Services.Customers.CustomerBookingInitialization.RunIfEnabledAsync(app);
 await YMo_BE.Services.Customers.CustomerRatingInitialization.RunIfEnabledAsync(app);
 await YMo_BE.Services.Customers.CustomerProfileInitialization.RunIfEnabledAsync(app);
-await YMo_BE.Services.Customers.CustomerSupportInitialization.RunIfEnabledAsync(app);
 app.UseMiddleware<ApiExceptionMiddleware>();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 else app.UseHsts();

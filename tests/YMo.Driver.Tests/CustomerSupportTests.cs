@@ -33,6 +33,10 @@ public sealed class CustomerSupportTests(PostgresFixture postgres) : IClassFixtu
         try {
             await using var db=fixture.Context();
             Assert.Equal(new[]{CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+            var service=new CustomerSupportService(db,new Microsoft.Extensions.Hosting.Internal.HostingEnvironment{EnvironmentName="Development"},TimeProvider.System);
+            var unavailable=await Assert.ThrowsAsync<BusinessException>(()=>service.ListAsync(new CustomerIdentity("fixture","owner"),default));
+            Assert.Equal("SUPPORT_UNAVAILABLE",unavailable.Code);
+            Assert.Equal(503,unavailable.StatusCode);
             Assert.Equal("ready",await CustomerSupportInitialization.MigrateAsync(db,default));
             Assert.Equal("ready",await CustomerSupportInitialization.MigrateAsync(db,default));
             Assert.Empty(await db.CustomerSupportRequests.ToListAsync());
@@ -46,24 +50,28 @@ public sealed class CustomerSupportTests(PostgresFixture postgres) : IClassFixtu
     public async Task OwnerOnlyRequestConcurrentReplayAndRecentReceipts()
     {
         const string issuer="support-fixture",audience="support-fixture-api",key="fixture-support-only-key-12345678901234567890";
-        var builder=WebApplication.CreateBuilder(new WebApplicationOptions {Args=[],EnvironmentName="Development",ContentRootPath=Path.GetTempPath(),
-            ApplicationName=typeof(YMo_BE.Controllers.Customers.CustomerSupportController).Assembly.GetName().Name});
-        builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {["CustomerJwt:SigningKey"]=key,["CustomerJwt:Issuer"]=issuer,
-            ["CustomerJwt:Audience"]=audience,["CustomerSupport:Enabled"]="true"});
-        builder.Services.AddCustomerAuthentication(builder.Configuration);
-        builder.Services.AddDbContext<AppDbContext>(o=>o.UseNpgsql(postgres.ConnectionString));
-        builder.Services.AddSingleton(TimeProvider.System);builder.Services.AddScoped<CustomerSupportService>();builder.Services.AddControllers();
-        builder.Services.AddRateLimiter(o=>o.AddPolicy("customer-support",_=>RateLimitPartition.GetNoLimiter("fixture")));
-        await using var app=builder.Build();
-        app.UseMiddleware<ApiExceptionMiddleware>();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();app.MapControllers();
+        WebApplication BuildHost(string environment) {
+            var builder=WebApplication.CreateBuilder(new WebApplicationOptions {Args=[],EnvironmentName=environment,ContentRootPath=Path.GetTempPath(),
+                ApplicationName=typeof(YMo_BE.Controllers.Customers.CustomerSupportController).Assembly.GetName().Name});
+            builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {["CustomerJwt:SigningKey"]=key,["CustomerJwt:Issuer"]=issuer,
+                ["CustomerJwt:Audience"]=audience});
+            builder.Services.AddCustomerAuthentication(builder.Configuration);
+            builder.Services.AddDbContext<AppDbContext>(o=>o.UseNpgsql(postgres.ConnectionString));
+            builder.Services.AddSingleton(TimeProvider.System);builder.Services.AddScoped<CustomerSupportService>();builder.Services.AddControllers();
+            builder.Services.AddRateLimiter(o=>o.AddPolicy("customer-support",_=>RateLimitPartition.GetNoLimiter("fixture")));
+            var host=builder.Build();
+            host.UseMiddleware<ApiExceptionMiddleware>();host.UseAuthentication();host.UseAuthorization();host.UseRateLimiter();host.MapControllers();
+            return host;
+        }
+        await using var app=BuildHost("Development");
         await app.StartAsync();
         const string path="/api/customer/support";
         using var guest=new HttpClient{BaseAddress=new(app.Urls.Single())};
-        HttpClient Client(string subject,string role="Customer") {
+        HttpClient Client(string subject,string role="Customer",Uri? baseAddress=null) {
             var signed=new JwtSecurityToken(issuer,audience,[new Claim("sub",subject),new Claim("role",role)],DateTime.UtcNow.AddSeconds(-1),DateTime.UtcNow.AddMinutes(5),
                 new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),SecurityAlgorithms.HmacSha256));
-            var c=new HttpClient{BaseAddress=guest.BaseAddress};c.DefaultRequestHeaders.Authorization=new("Bearer",new JwtSecurityTokenHandler().WriteToken(signed));return c;
+            var c=new HttpClient{BaseAddress=baseAddress??guest.BaseAddress};c.DefaultRequestHeaders.Authorization=new("Bearer",new JwtSecurityTokenHandler().WriteToken(signed));return c;
         }
         using var a=Client("owner-a");using var b=Client("owner-b");using var caps=Client("Owner-a");using var driver=Client("owner-a","Driver");
         Guid ownTrip;
@@ -98,8 +106,10 @@ public sealed class CustomerSupportTests(PostgresFixture postgres) : IClassFixtu
         await using var db=postgres.Context();
         var row=await db.CustomerSupportRequests.SingleAsync(x=>x.RequestId==id);Assert.Equal(input.message,row.Message);
         Assert.Equal(ownTrip,(await db.CustomerSupportRequests.SingleAsync(x=>x.RequestId==linked.requestId)).TripId);
-        app.Configuration["CustomerSupport:Enabled"]="false";
-        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await a.GetAsync(path)).StatusCode);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await a.PostAsJsonAsync(path,input)).StatusCode);
+        await using var production=BuildHost("Production");
+        await production.StartAsync();
+        using var productionCustomer=Client("owner-a",baseAddress:new Uri(production.Urls.Single()));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await productionCustomer.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable,(await productionCustomer.PostAsJsonAsync(path,input)).StatusCode);
     }
 }
