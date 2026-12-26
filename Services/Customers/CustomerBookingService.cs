@@ -11,9 +11,9 @@ using YMo_BE.Helpers;
 namespace YMo_BE.Services.Customers;
 
 // New quote-bound bookings enter the same dispatcher as driver-facing trips.
-public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
+public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
     IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
-    DispatchBookingService dispatchBookings)
+    DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null, CustomerRatingService? ratings = null)
 {
     private void RequireEnabled() {
         if(!env.IsDevelopment()||!config.GetValue<bool>("CustomerBookings:Enabled"))
@@ -93,6 +93,12 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
             .OrderByDescending(x=>x.CreatedAt).FirstOrDefaultAsync(ct);
         return new(trip is null?null:await MapAsync(trip,ct));
     }
+    public async Task<CustomerActiveBookingResponse> LatestCompletedAsync(CustomerIdentity owner,CancellationToken ct) {
+        RequireEnabled();
+        var trip=await Owned(owner).AsNoTracking().Where(x=>x.Status==DispatchTripStatus.Completed&&x.EndedAt!=null)
+            .OrderByDescending(x=>x.EndedAt).ThenByDescending(x=>x.Id).FirstOrDefaultAsync(ct);
+        return new(trip is null?null:await MapAsync(trip,ct));
+    }
     public async Task<CustomerBookingResponse> GetAsync(CustomerIdentity owner,Guid id,CancellationToken ct) {
         RequireEnabled();
         return await MapAsync(await Owned(owner).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct)??throw Missing(),ct);
@@ -123,8 +129,21 @@ public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens 
         var status=trip.Status switch {DispatchTripStatus.PendingDispatch=>"pending-dispatch",DispatchTripStatus.Cancelled=>"cancelled",
             DispatchTripStatus.Searching=>"searching",DispatchTripStatus.Assigned=>assignment?.Status==TripAssignmentStatus.Arrived?"arrived":"assigned",DispatchTripStatus.InProgress=>"in-progress",
             DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Unmatched=>"unmatched",_=>"arrived"};
+        // Keep completed driver information in the additive receipt, not the active-driver field.
+        CustomerTripReceipt? receipt=null;
+        if(trip.Status==DispatchTripStatus.Completed&&trip.EndedAt is DateTimeOffset completedAt) {
+            var completedAssignment=trip.Assignments.SingleOrDefault(x=>x.Status==TripAssignmentStatus.Completed);
+            var rating=ratings is null?(CanRate:false,Rating:(CustomerTripRatingResponse?)null):await ratings.ReadForReceiptAsync(trip,completedAssignment,ct);
+            receipt=new(completedAt,trip.Fare.PaymentStatus==TripPaymentStatus.Paid?trip.Fare.PaidAt:null,
+                await ReadAssignedDriverAsync(completedAssignment,ct),rating.CanRate,rating.Rating);
+        }
+        CustomerTripCancellation? cancellation = trip.Status == DispatchTripStatus.Cancelled
+            ? new(trip.CancelledBy switch { TripCancellationActor.Customer => "customer", TripCancellationActor.Driver => "driver",
+                TripCancellationActor.System => "system", TripCancellationActor.Admin => "admin", _ => null }, trip.EndedAt)
+            : null;
         return new(trip.Id,trip.TripCode,status,trip.BookingVersion,service,trip.PickupLabel,trip.DestinationLabel,distance,duration,
             checked((long)amount),CustomerFarePolicy.Currency,"cash",trip.Fare.PaymentStatus==TripPaymentStatus.Cancelled?"cancelled":
-            trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct));
+            trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct),
+            tracking is null ? null : await tracking.ReadAsync(trip,assignment,ct),receipt,cancellation);
     }
 }

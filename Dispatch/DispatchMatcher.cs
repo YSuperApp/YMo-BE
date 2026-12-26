@@ -3,11 +3,12 @@ using Microsoft.Extensions.Options;
 using YMo_BE.Data;
 using YMo_BE.Enums;
 using YMo_BE.Interfaces;
+using YMo_BE.Services.Customers;
 
 namespace YMo_BE.Dispatch;
 
 public sealed class DispatchMatcher(AppDbContext db, DriverDispatchService service, DispatchGrid grid,
-    IDriverPresenceStore presence, IDriverTripInbox inbox, IPickupRouting routing, TimeProvider clock, IOptions<DispatchOptions> settings)
+    IDriverPresenceStore presence, IDriverTripInbox inbox, IPickupRouting routing, TimeProvider clock, IOptions<DispatchOptions> settings, ICustomerTripEvents? customerEvents = null)
 {
     public async Task TickAsync(CancellationToken ct)
     {
@@ -104,5 +105,6 @@ public sealed class DispatchMatcher(AppDbContext db, DriverDispatchService servi
         CustomerBookingVersion.Advance(trip);
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         await service.ClearNotificationsAsync(tripId, null, ct);
+        if (customerEvents is not null && trip.BookingQuoteNonce is not null) await customerEvents.ChangedAsync(tripId, ct);
     }
 }

@@ -645,6 +645,107 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.CustomerProfile", b =>
+                {
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Issuer", "Subject");
+
+                    b.ToTable("CustomerProfiles", (string)null);
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.CustomerSupportRequest", b =>
+                {
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Issuer", "Subject", "RequestId");
+
+                    b.HasIndex("Issuer", "Subject", "CreatedAt");
+
+                    b.ToTable("CustomerSupportRequests", (string)null);
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.CustomerTripRating", b =>
+                {
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("LegacyRatingCount")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("LegacyRatingTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("Stars")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TripId");
+
+                    b.HasIndex("DriverId");
+
+                    b.HasIndex(new[] { "DriverId" }, "UX_CustomerTripRatings_LegacyDriver")
+                        .IsUnique()
+                        .HasFilter("\"LegacyRatingCount\" > 0");
+
+                    b.ToTable("CustomerTripRatings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerTripRatings_Legacy", "\"LegacyRatingCount\" >= 0 AND \"LegacyRatingTotal\" BETWEEN 0 AND 5.0 * \"LegacyRatingCount\"");
+
+                            t.HasCheckConstraint("CK_CustomerTripRatings_Stars", "\"Stars\" BETWEEN 1 AND 5");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1472,6 +1573,21 @@ namespace YMo_BE.Migrations
                         .IsRequired();
 
                     b.Navigation("Department");
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.CustomerTripRating", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverProfile", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithOne()
+                        .HasForeignKey("YMo_BE.Entities.CustomerTripRating", "TripId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverBank", b =>

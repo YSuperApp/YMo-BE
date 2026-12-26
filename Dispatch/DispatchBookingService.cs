@@ -4,11 +4,12 @@ using Microsoft.Extensions.Options;
 using YMo_BE.Data;
 using YMo_BE.Helpers;
 using YMo_BE.Interfaces;
+using YMo_BE.Services.Customers;
 
 namespace YMo_BE.Dispatch;
 
 public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, TimeProvider clock,
-    IOptions<DispatchOptions> settings, IDispatchEvents events, IDriverTripInbox inbox, IDriverSessionService? sessions = null)
+    IOptions<DispatchOptions> settings, IDispatchEvents events, IDriverTripInbox inbox, IDriverSessionService? sessions = null, ICustomerTripEvents? customerEvents = null)
 {
     public async Task<DispatchTripResponse> CreateAsync(CustomerIdentity owner, CreateDispatchTripInput input, CancellationToken ct)
     {
@@ -80,6 +81,7 @@ public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, T
             }
         }
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        if (customerEvents is not null && trip.BookingQuoteNonce is not null) await customerEvents.ChangedAsync(id, ct);
         // PendingDispatch has never sent an offer. No Redis dependency in Phase06/off mode.
         if (wasPendingDispatch) return DriverDispatchService.Map(trip);
         IReadOnlyList<Guid> recipients = [];
