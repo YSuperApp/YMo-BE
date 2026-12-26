@@ -23,6 +23,8 @@ var clientOrigins = new AllowedClientOrigins(builder.Configuration.GetSection("C
 builder.Services.AddSingleton(clientOrigins);
 builder.Services.AddCors(o => o.AddPolicy(AllowedClientOrigins.PolicyName, policy =>
     policy.SetIsOriginAllowed(clientOrigins.IsAllowed).AllowAnyHeader().AllowAnyMethod()));
+builder.Services.AddCors(o => o.AddPolicy(AdminAuthentication.CorsPolicy, policy =>
+    policy.SetIsOriginAllowed(clientOrigins.IsAllowed).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 builder.Services.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(o => {
@@ -51,6 +53,11 @@ builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSes
     .Validate(o => o.SweepIntervalSeconds is >= 1 and <= 300 &&
         o.VerificationLifetimeSeconds is >= 10 and <= 600 && !string.IsNullOrWhiteSpace(o.ContractVersion), "Cấu hình DriverSessions không hợp lệ.").ValidateOnStart();
 builder.Services.AddDriverAuthentication(builder.Configuration);
+builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.GetSection("AdminJwt"));
+builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
+builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AdminAuthOptions>>(),
+    Microsoft.Extensions.Options.Options.Create(sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<DriverJwtOptions>>().Get("AdminJwt"))));
 builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddCustomerPlaces(builder.Configuration);
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
