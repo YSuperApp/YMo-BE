@@ -131,6 +131,7 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         var trip=await service.CreateAsync(owner,Input(tokens,owner),default);
         var cancelled=await service.CancelAsync(owner,trip.Id,default);
         Assert.Equal("cancelled",cancelled.PaymentStatus); Assert.Null(cancelled.Receipt);
+        Assert.Equal("customer",cancelled.Cancellation?.Actor); Assert.NotNull(cancelled.Cancellation?.CancelledAt);
         Assert.Null((await service.LatestCompletedAsync(owner,default)).Trip);
     }
 

@@ -14,7 +14,8 @@ public sealed record CreateCustomerBookingInput(
 
 public sealed record CustomerBookingResponse(Guid Id, string TripCode, string Status, int Version, string ServiceId,
     string PickupLabel, string DestinationLabel, int DistanceMeters, int DurationSeconds, long Amount, string Currency,
-    string PaymentMethod, string PaymentStatus, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SearchUntil = null, CustomerAssignedDriver? Driver = null, CustomerTripTracking? Tracking = null, CustomerTripReceipt? Receipt = null);
+    string PaymentMethod, string PaymentStatus, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SearchUntil = null, CustomerAssignedDriver? Driver = null, CustomerTripTracking? Tracking = null, CustomerTripReceipt? Receipt = null, CustomerTripCancellation? Cancellation = null);
+public sealed record CustomerTripCancellation(string? Actor, DateTimeOffset? CancelledAt);
 public sealed record CustomerAssignedDriver(string? Name, decimal Rating, string? VehicleBrand, string? VehicleColor, string? LicensePlate);
 public sealed record CustomerActiveBookingResponse(CustomerBookingResponse? Trip);
 
