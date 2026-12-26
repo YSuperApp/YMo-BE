@@ -5,13 +5,14 @@ using YMo_BE.Enums;
 using YMo_BE.Helpers;
 using YMo_BE.Interfaces;
 using YMo_BE.Services;
+using YMo_BE.Services.Customers;
 
 namespace YMo_BE.Dispatch;
 
 public sealed class DriverDispatchService(AppDbContext db, IDriverRepository drivers, IDriverPresenceStore presence, IDriverTripInbox inbox,
     DispatchGrid grid, TimeProvider clock, IOptions<DispatchOptions> settings,
     IDriverConnectionTracker connections, DriverEligibilityPolicy policy, IDispatchEvents events,
-    IDriverSessionService sessions, DriverTripWalletSettlement wallet, ILogger<DriverDispatchService> logger)
+    IDriverSessionService sessions, DriverTripWalletSettlement wallet, ILogger<DriverDispatchService> logger, ICustomerTripEvents? customerEvents = null)
 {
     private DispatchOptions Options => settings.Value;
     public static bool Active(DispatchTripStatus status) => status is DispatchTripStatus.Assigned or DispatchTripStatus.Arrived or DispatchTripStatus.InProgress;
@@ -107,6 +108,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             return Map(trip, assignment);
         }, ct);
         await ClearNotificationsAsync(tripId, driverId, ct);
+        if (customerEvents is not null) await customerEvents.ChangedAsync(tripId, ct);
         return result;
     }
 
@@ -171,6 +173,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
             return (Response: Map(trip, assignment, target == DispatchTripStatus.Cancelled ? target : null), SessionId: assignment.DriverSessionId);
         }, ct);
         await NotifyAsync(driverId, ct);
+        if (customerEvents is not null) await customerEvents.ChangedAsync(tripId, ct);
         if (target is DispatchTripStatus.Completed or DispatchTripStatus.Cancelled)
         {
             try { await sessions.TripSettledAsync(driverId, result.SessionId, ct); }
