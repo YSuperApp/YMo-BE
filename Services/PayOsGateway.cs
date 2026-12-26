@@ -4,6 +4,7 @@ using PayOS;
 using PayOS.Exceptions;
 using PayOS.Models.V2.PaymentRequests;
 using YMo_BE.Helpers;
+using YMo_BE.DTOs;
 
 namespace YMo_BE.Services;
 
@@ -18,7 +19,7 @@ public sealed class PayOsOptions
         && Uri.TryCreate(PublicBaseUrl, UriKind.Absolute, out var url) && url.Scheme == "https" && string.IsNullOrEmpty(url.UserInfo) && string.IsNullOrEmpty(url.Query) && string.IsNullOrEmpty(url.Fragment);
 }
 
-public sealed record PayOsPayment(long OrderCode, long Amount, long AmountPaid, string Status, string PaymentLinkId, string CheckoutUrl, string? QrCode = null);
+public sealed record PayOsPayment(long OrderCode, long Amount, long AmountPaid, string Status, string PaymentLinkId, string CheckoutUrl, string? QrCode = null, DriverTopUpPaymentDetails? PaymentDetails = null);
 public sealed record PayOsWebhook(long OrderCode, long Amount, string PaymentLinkId, string Currency, string Code);
 public interface IPayOsGateway
 {
@@ -39,18 +40,19 @@ public sealed class PayOsGateway(HttpClient http, IOptions<PayOsOptions> options
     public async Task<PayOsPayment> CreateAsync(long code, long amount, Guid id, CancellationToken ct)
     {
         var client = Client(); var root = options.Value.PublicBaseUrl.TrimEnd('/');
+        var expiresAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds());
         try {
             var link = await client.PaymentRequests.CreateAsync(new CreatePaymentLinkRequest {
                 OrderCode = code, Amount = amount, Description = $"NAP VI {code}",
                 ReturnUrl = $"{root}/api/payments/payos/return?id={id:D}", CancelUrl = $"{root}/api/payments/payos/cancel?id={id:D}",
-                ExpiredAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds()
+                ExpiredAt = expiresAt.ToUnixTimeSeconds()
             }, new() {CancellationToken = ct});
             if (link.Currency != "VND" || link.Amount != amount || link.OrderCode != code || !ValidCheckout(link.CheckoutUrl, link.PaymentLinkId)) throw Unavailable();
             if (!ValidQrCode(link.QrCode)) throw Unavailable();
             // Keep exact signed QR instructions, tied to the separately verified order snapshot.
             var payment = await ReadAsync(code, ct);
             if (payment.PaymentLinkId != link.PaymentLinkId || payment.Amount != amount) throw Unavailable();
-            return payment with {QrCode = link.QrCode};
+            return payment with {QrCode = link.QrCode, PaymentDetails = new(link.Bin, link.AccountNumber, link.AccountName, link.Description, expiresAt)};
         } catch (Exception ex) when (ex is PayOSException or HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) {
             // An interrupted POST may already exist at PayOS. Reuse the server-owned order code.
             return await ReadAsync(code, ct);
