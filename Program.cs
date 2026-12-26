@@ -15,8 +15,10 @@ using YMo_BE.Dispatch;
 LocalEnvironment.Load(Directory.GetCurrentDirectory());
 var seedDriverDemo = args.Contains("--seed-driver-demo", StringComparer.Ordinal);
 var migrateDriverFiles = args.Contains("--migrate-driver-files-to-cloudinary", StringComparer.Ordinal);
+var seedAdmin = args.Contains("--seed-admin", StringComparer.Ordinal);
+if (seedAdmin && (seedDriverDemo || migrateDriverFiles)) throw new InvalidOperationException("Chạy --seed-admin riêng với các lệnh bảo trì khác.");
 if (seedDriverDemo && migrateDriverFiles) throw new InvalidOperationException("Chạy seed demo và chuyển file bằng hai lệnh riêng.");
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-driver-demo" or "--migrate-driver-files-to-cloudinary")).ToArray());
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg is not ("--seed-driver-demo" or "--migrate-driver-files-to-cloudinary" or "--seed-admin")).ToArray());
 var clientOrigins = new AllowedClientOrigins(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>());
 builder.Services.AddSingleton(clientOrigins);
 builder.Services.AddCors(o => o.AddPolicy(AllowedClientOrigins.PolicyName, policy =>
@@ -30,6 +32,19 @@ builder.Services.AddSwaggerGen(o => {
 var connection = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("Cần cấu hình ConnectionStrings:DefaultConnection cho PostgreSQL YMo.");
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection));
+if (seedAdmin)
+{
+    // Maintenance command: do not require driver/customer auth, workers or external providers to bootstrap admin data.
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.Configure<AdminSeedOptions>(builder.Configuration.GetSection("AdminSeed"));
+    builder.Services.AddScoped<AdminSeeder>();
+    await using var seedApp = builder.Build();
+    await using var scope = seedApp.Services.CreateAsyncScope();
+    var result = await scope.ServiceProvider.GetRequiredService<AdminSeeder>().SeedAsync(CancellationToken.None);
+    seedApp.Logger.LogInformation("Admin seed complete: DepartmentsCreated={Departments}, RolesCreated={Roles}, AccountCreated={Account}, ProfileCreated={Profile}",
+        result.DepartmentsCreated, result.RolesCreated, result.AccountCreated, result.ProfileCreated);
+    return;
+}
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("postgres");
 builder.Services.Configure<DriverJwtOptions>(builder.Configuration.GetSection("DriverJwt"));
 builder.Services.AddOptions<DriverSessionOptions>().BindConfiguration("DriverSessions")

@@ -6,6 +6,11 @@ namespace YMo_BE.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
+    public DbSet<AdminProfile> AdminProfiles => Set<AdminProfile>();
+    public DbSet<Department> Departments => Set<Department>();
+    public DbSet<AdminRole> AdminRoles => Set<AdminRole>();
+    public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<DriverPushDevice> DriverPushDevices => Set<DriverPushDevice>();
     public DbSet<DriverPushDelivery> DriverPushDeliveries => Set<DriverPushDelivery>();
     public DbSet<DriverNotification> DriverNotifications => Set<DriverNotification>();
