@@ -206,6 +206,79 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         Assert.Equal(5,profile.RatingCount);Assert.Equal(3.30m,profile.AverageRating);
     }
 
+    [Fact]
+    public async Task HistoryPagesTerminalOwnedQuoteBoundTripsWithStableTimestampTieAndSafeDetail()
+    {
+        var h=new DispatchTestHarness(postgres);var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-history",Guid.NewGuid().ToString("N"));
+        var foreign=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var otherIssuer=new CustomerIdentity("another-issuer",owner.Subject);
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var service=Service(db,h,tokens,null,Ratings(db,h));
+        var completed=await service.CreateAsync(owner,Input(tokens,owner),default);
+        await Finish(h,driver.DriverId,completed.Id);
+        var cancelled=await service.CreateAsync(owner,Input(tokens,owner),default);
+        await service.CancelAsync(owner,cancelled.Id,default);
+        var unmatched=await service.CreateAsync(owner,Input(tokens,owner),default);
+        await db.DispatchTrips.Where(t=>t.Id==unmatched.Id).ExecuteUpdateAsync(s=>s.SetProperty(t=>t.Status,DispatchTripStatus.Unmatched));
+        var active=await service.CreateAsync(owner,Input(tokens,owner),default);
+        var foreignTrip=await service.CreateAsync(foreign,Input(tokens,foreign),default);
+        await service.CancelAsync(foreign,foreignTrip.Id,default);
+        // Legacy/other flows may share customer identity, but are not quote-bound YMo customer bookings.
+        var time=h.Sessions.Clock.GetUtcNow().AddMinutes(-1);
+        db.DispatchTrips.Add(new DispatchTrip {RequestId=Guid.NewGuid(),CustomerIssuer=owner.Issuer,CustomerSubject=owner.Subject,
+            PickupLabel="Legacy fixture A",DestinationLabel="Legacy fixture B",PickupLatitude=10,PickupLongitude=106,DestinationLatitude=11,DestinationLongitude=107,
+            PickupCell="fixture",VehicleType=YMo_BE.Enums.VehicleType.Motorcycle,Status=DispatchTripStatus.Cancelled,CreatedAt=time,DispatchAt=time,
+            UpdatedAt=time,NextAttemptAt=time,SearchUntil=time.AddMinutes(2)});
+        await db.SaveChangesAsync();
+        var ids=new[]{completed.Id,cancelled.Id,unmatched.Id};
+        await db.DispatchTrips.Where(t=>ids.Contains(t.Id)).ExecuteUpdateAsync(s=>s.SetProperty(t=>t.CreatedAt,time));
+        var count=await db.DispatchTrips.CountAsync();
+        var first=await service.HistoryAsync(owner,1,null,default);
+        Assert.Single(first.Items);Assert.NotNull(first.NextCursor);
+        var second=await service.HistoryAsync(owner,1,first.NextCursor,default);
+        Assert.Single(second.Items);Assert.NotNull(second.NextCursor);
+        var third=await service.HistoryAsync(owner,1,second.NextCursor,default);
+        Assert.Single(third.Items);Assert.Null(third.NextCursor);
+        Assert.Equal(ids.OrderByDescending(x=>x),first.Items.Concat(second.Items).Concat(third.Items).Select(t=>t.Id));
+        Assert.Equal(new[]{"cancelled","completed","unmatched"},first.Items.Concat(second.Items).Concat(third.Items).Select(t=>t.Status).Order());
+        Assert.Single((await service.HistoryAsync(foreign,50,null,default)).Items);
+        Assert.Empty((await service.HistoryAsync(otherIssuer,50,null,default)).Items);
+        // Foreign cursor only changes the window, never the ownership predicate.
+        Assert.All((await service.HistoryAsync(foreign,50,first.NextCursor,default)).Items,item=>Assert.Equal(foreignTrip.Id,item.Id));
+        foreach(var id in new[]{active.Id,foreignTrip.Id,Guid.NewGuid()})
+            Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryDetailAsync(owner,id,default))).StatusCode);
+        var detail=await service.HistoryDetailAsync(owner,completed.Id,default);
+        Assert.NotNull(detail.Trip.Receipt);Assert.Equal("paid",detail.Trip.PaymentStatus);
+        Assert.Null(detail.Trip.Driver);Assert.Null(detail.Trip.Tracking);
+        Assert.Equal(10.7769,detail.Rebook!.Pickup.Latitude);Assert.Equal(106.6809,detail.Rebook.Destination.Longitude);
+        Assert.Equal("cancelled",(await service.HistoryDetailAsync(owner,cancelled.Id,default)).Trip.Status);
+        Assert.Equal(count,await db.DispatchTrips.CountAsync());
+    }
+
+    [Fact]
+    public async Task HistoryRejectsInvalidPagingAndRebookNeedsNewQuoteAndExplicitCreation()
+    {
+        var h=new DispatchTestHarness(postgres);var owner=new CustomerIdentity("fixture-history",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var service=Service(db,h,tokens,null);
+        Assert.Empty((await service.HistoryAsync(owner,20,null,default)).Items);
+        foreach(var limit in new[]{0,-1,51,int.MaxValue})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryAsync(owner,limit,null,default))).StatusCode);
+        foreach(var cursor in new[]{"","bad",new string('a',100),"9999999999999999999:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","1:00000000000000000000000000000000"})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryAsync(owner,20,cursor,default))).StatusCode);
+        var input=Input(tokens,owner);var trip=await service.CreateAsync(owner,input,default);
+        await service.CancelAsync(owner,trip.Id,default);
+        var detail=await service.HistoryDetailAsync(owner,trip.Id,default);
+        Assert.NotNull(detail.Rebook);
+        Assert.Null((await service.ActiveAsync(owner,default)).Trip);
+        Assert.Equal("QUOTE_ALREADY_USED",(await Assert.ThrowsAsync<BusinessException>(()=>service.CreateAsync(owner,input with {RequestId=Guid.NewGuid()},default))).Code);
+        var newInput=Input(tokens,owner);
+        var rebook=await service.CreateAsync(owner,newInput,default);
+        Assert.NotEqual(trip.Id,rebook.Id);Assert.Equal("searching",rebook.Status);
+    }
+
     private static async Task Finish(DispatchTestHarness h,Guid driverId,Guid tripId)
     {
         Assert.NotNull(await h.Run(s=>s.TryOfferAsync(tripId,new(driverId,120,700),default)));

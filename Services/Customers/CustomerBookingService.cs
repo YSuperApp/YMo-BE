@@ -11,7 +11,7 @@ using YMo_BE.Helpers;
 namespace YMo_BE.Services.Customers;
 
 // New quote-bound bookings enter the same dispatcher as driver-facing trips.
-public sealed class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
+public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
     IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
     DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null, CustomerRatingService? ratings = null)
 {
