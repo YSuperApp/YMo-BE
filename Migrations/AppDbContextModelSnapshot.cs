@@ -356,6 +356,28 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.CustomerProfile", b =>
+                {
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Issuer", "Subject");
+
+                    b.ToTable("CustomerProfiles", (string)null);
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.CustomerTripRating", b =>
                 {
                     b.Property<Guid>("TripId")

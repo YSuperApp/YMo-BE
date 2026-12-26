@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using YMo_BE.Services.Customers;
@@ -7,16 +8,17 @@ namespace YMo.Driver.Tests;
 public sealed class CustomerRatingMigrationTests
 {
     [Fact]
-    public async Task AdditiveMigrationAppliesOnlyWhenItIsTheSolePendingMigration()
+    public async Task RatingInitializerDoesNotApplySuccessorMigration()
     {
         await using var fixture=new RatingMigrationFixture("20261225095919_RemoveDriverTopUpQrPayload");
         await fixture.Start();
         await using var db=fixture.Inner.Context();
-        Assert.Equal(new[]{CustomerRatingInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
-        Assert.Equal("ready",await CustomerRatingInitialization.MigrateAsync(db,default));
-        Assert.Equal("ready",await CustomerRatingInitialization.MigrateAsync(db,default));
+        Assert.Equal(new[]{CustomerRatingInitialization.Migration,CustomerProfileInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal("unrelated-migration-pending",await CustomerRatingInitialization.MigrateAsync(db,default));
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(CustomerRatingInitialization.Migration);
+        Assert.Equal("unrelated-migration-pending",await CustomerRatingInitialization.MigrateAsync(db,default));
         Assert.Empty(await db.CustomerTripRatings.AsNoTracking().ToListAsync());
-        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(new[]{CustomerProfileInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
     }
 
     [Fact]
