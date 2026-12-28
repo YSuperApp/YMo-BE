@@ -8,8 +8,9 @@ namespace YMo_BE.Dispatch;
 
 public sealed record DriverTripRouteInput([property: JsonRequired] double Latitude, [property: JsonRequired] double Longitude,
     [property: JsonRequired] double Accuracy, [property: JsonRequired] DateTimeOffset ObservedAt);
-public sealed record RouteMetrics(int DistanceMeters, int DurationSeconds);
-public sealed record DriverTripRouteResponse(Guid TripId, string Target, int DistanceMeters, int DurationSeconds, DateTimeOffset GeneratedAt);
+public sealed record RouteMetrics(int DistanceMeters, int DurationSeconds, string? EncodedPolyline = null);
+public sealed record DriverTripRouteResponse(Guid TripId, string Target, int DistanceMeters, int DurationSeconds, DateTimeOffset GeneratedAt,
+    string? EncodedPolyline = null);
 public interface IActiveTripRouting
 {
     Task<RouteMetrics?> RouteAsync(double originLatitude, double originLongitude, double destinationLatitude,
@@ -29,7 +30,7 @@ public sealed class DriverTripRouteService(AppDbContext db, IActiveTripRouting r
         var longitude = target == "pickup" ? trip.PickupLongitude : trip.DestinationLongitude;
         var route = await routing.RouteAsync(input.Latitude, input.Longitude, latitude, longitude, trip.VehicleType, ct)
             ?? throw new BusinessException("ROUTE_NOT_FOUND", "Chưa tìm được đường đi đến điểm hẹn.", 503);
-        return new(tripId, target, route.DistanceMeters, route.DurationSeconds, clock.GetUtcNow());
+        return new(tripId, target, route.DistanceMeters, route.DurationSeconds, clock.GetUtcNow(), route.EncodedPolyline);
     }
 
     public static string? TargetFor(TripAssignment? assignment, Guid driverId, Guid tripId)

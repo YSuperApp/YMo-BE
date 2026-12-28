@@ -42,17 +42,18 @@ public sealed class ActiveTripRouteTests
     {
         using var http = new HttpClient(new Handler(async request => {
             Assert.Equal("https://routes.googleapis.com/directions/v2:computeRoutes", request.RequestUri!.AbsoluteUri);
-            Assert.Equal("routes.distanceMeters,routes.duration", Assert.Single(request.Headers.GetValues("X-Goog-FieldMask")));
+            Assert.Equal("routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline", Assert.Single(request.Headers.GetValues("X-Goog-FieldMask")));
             using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
             var body = json.RootElement;
             Assert.Equal(travelMode, body.GetProperty("travelMode").GetString());
             Assert.Equal(10.8, body.GetProperty("origin").GetProperty("location").GetProperty("latLng").GetProperty("latitude").GetDouble());
             Assert.Equal(106.9, body.GetProperty("destination").GetProperty("location").GetProperty("latLng").GetProperty("longitude").GetDouble());
-            return new(HttpStatusCode.OK) {Content = new StringContent("""{"routes":[{"distanceMeters":1200,"duration":"239.5s"}]}""")};
+            return new(HttpStatusCode.OK) {Content = new StringContent("""{"routes":[{"distanceMeters":1200,"duration":"239.5s","polyline":{"encodedPolyline":"_p~iF~ps|U_ulLnnqC_mqNvxq`@"}}]}""")};
         }));
         var route = await new GooglePickupRouting(http, Options.Create(new DispatchOptions {GoogleRoutesApiKey = "test-only"}))
             .RouteAsync(10.8, 106.7, 10.9, 106.9, vehicle, default);
         Assert.Equal(1200, route!.DistanceMeters); Assert.Equal(240, route.DurationSeconds);
+        Assert.Equal("_p~iF~ps|U_ulLnnqC_mqNvxq`@", route.EncodedPolyline);
     }
 
     [Theory]
