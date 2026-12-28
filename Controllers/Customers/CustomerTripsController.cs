@@ -31,6 +31,8 @@ public sealed class CustomerTripsController(CustomerBookingService bookings) : C
     public Task<CustomerHistoryDetail> HistoryDetail(Guid id,CancellationToken ct)=>bookings.HistoryDetailAsync(Owner,id,ct);
     [HttpGet("{id:guid}")]
     public Task<CustomerBookingResponse> Get(Guid id,CancellationToken ct)=>bookings.GetAsync(Owner,id,ct);
+    [HttpGet("{id:guid}/driver-avatar")]
+    public Task<CustomerDriverAvatar> DriverAvatar(Guid id,CancellationToken ct)=>bookings.DriverAvatarAsync(Owner,id,ct);
     [HttpPost("{id:guid}/cancel"),EnableRateLimiting("booking")]
     public Task<CustomerBookingResponse> Cancel(Guid id,CancellationToken ct)=>bookings.CancelAsync(Owner,id,ct);
 }
