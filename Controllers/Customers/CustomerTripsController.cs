@@ -24,12 +24,15 @@ public sealed class CustomerTripsController(CustomerBookingService bookings) : C
     [HttpGet("latest-completed")]
     public Task<CustomerActiveBookingResponse> LatestCompleted(CancellationToken ct)=>bookings.LatestCompletedAsync(Owner,ct);
     [HttpGet("history")]
-    public Task<CustomerTripHistoryPage> History([FromQuery] int limit=20,[FromQuery] string? cursor=null,CancellationToken ct=default)
-        =>bookings.HistoryAsync(Owner,limit,cursor,ct);
+    public Task<CustomerTripHistoryPage> History([FromQuery] int limit=20,[FromQuery] string? cursor=null,
+        [FromQuery] string status="all",[FromQuery] string? date=null,CancellationToken ct=default)
+        =>bookings.HistoryAsync(Owner,limit,cursor,ct,status,date);
     [HttpGet("history/{id:guid}")]
     public Task<CustomerHistoryDetail> HistoryDetail(Guid id,CancellationToken ct)=>bookings.HistoryDetailAsync(Owner,id,ct);
     [HttpGet("{id:guid}")]
     public Task<CustomerBookingResponse> Get(Guid id,CancellationToken ct)=>bookings.GetAsync(Owner,id,ct);
+    [HttpGet("{id:guid}/driver-avatar")]
+    public Task<CustomerDriverAvatar> DriverAvatar(Guid id,CancellationToken ct)=>bookings.DriverAvatarAsync(Owner,id,ct);
     [HttpPost("{id:guid}/cancel"),EnableRateLimiting("booking")]
     public Task<CustomerBookingResponse> Cancel(Guid id,CancellationToken ct)=>bookings.CancelAsync(Owner,id,ct);
 }

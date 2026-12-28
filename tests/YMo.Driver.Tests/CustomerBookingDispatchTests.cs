@@ -8,12 +8,60 @@ using Xunit;
 using YMo_BE.Dispatch;
 using YMo_BE.DTOs.Customers;
 using YMo_BE.Helpers;
+using YMo_BE.Interfaces;
 using YMo_BE.Services.Customers;
 
 namespace YMo.Driver.Tests;
 
 public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DriverAvatarIsTripOwnerScopedForAssignedAndCompletedTrips(bool complete)
+    {
+        var h=new DispatchTestHarness(postgres);var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        var stranger=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        var files=new AvatarStorage();
+        await using var db=postgres.Context();
+        var key=$"drivers/{driver.DriverId:D}/uploads/avatar.png";
+        await db.DriverProfiles.Where(x=>x.Id==driver.DriverId).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.AvatarUrl,key));
+        var service=Service(db,h,tokens,null,avatarFiles:files);
+        var trip=await service.CreateAsync(owner,Input(tokens,owner),default);
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.DriverAvatarAsync(owner,trip.Id,default))).StatusCode);
+        Assert.NotNull(await h.Run(s=>s.TryOfferAsync(trip.Id,new(driver.DriverId,120,700),default)));
+        await h.Run(s=>s.AcceptAsync(driver.DriverId,trip.Id,default));
+        if(complete){
+            await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Arrived,default));
+            await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.InProgress,default));
+            await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Completed,default));
+        }
+        var detail=await service.GetAsync(owner,trip.Id,default);
+        Assert.True((complete?detail.Receipt!.Driver:detail.Driver)!.HasAvatar);
+        Assert.DoesNotContain(key,System.Text.Json.JsonSerializer.Serialize(detail));
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.DriverAvatarAsync(stranger,trip.Id,default))).StatusCode);
+        Assert.Equal(0,files.Reads);
+        Assert.Equal("data:image/png;base64,"+Convert.ToBase64String(AvatarStorage.Bytes),(await service.DriverAvatarAsync(owner,trip.Id,default)).Uri);
+        Assert.Equal((driver.DriverId,key),files.LastRead);
+        files.ContentType="application/pdf";
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.DriverAvatarAsync(owner,trip.Id,default))).StatusCode);
+        var reads=files.Reads;
+        foreach(var invalid in new string?[]{null,$"drivers/{Guid.NewGuid():D}/uploads/avatar.png",$"drivers/{driver.DriverId:D}/uploads/avatar.svg"}){
+            await db.DriverProfiles.Where(x=>x.Id==driver.DriverId).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.AvatarUrl,invalid));
+            Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.DriverAvatarAsync(owner,trip.Id,default))).StatusCode);
+            Assert.Equal(reads,files.Reads);
+        }
+        await db.DriverProfiles.Where(x=>x.Id==driver.DriverId).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.AvatarUrl,"https://example.test/avatar.png"));
+        Assert.Equal("https://example.test/avatar.png",(await service.DriverAvatarAsync(owner,trip.Id,default)).Uri);
+        Assert.Equal(reads,files.Reads);
+        if(!complete){
+            await service.CancelAsync(owner,trip.Id,default);
+            Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.DriverAvatarAsync(owner,trip.Id,default))).StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("false")]
@@ -259,6 +307,41 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
     }
 
     [Fact]
+    public async Task HistoryFiltersBeforePaginationWithVietnamDayBoundariesAndOwnerIsolation()
+    {
+        var h=new DispatchTestHarness(postgres);var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-filter",Guid.NewGuid().ToString("N"));
+        var foreign=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var service=Service(db,h,tokens,null,Ratings(db,h));
+        var completed=await service.CreateAsync(owner,Input(tokens,owner),default);await Finish(h,driver.DriverId,completed.Id);
+        var cancelled=new List<Guid>();
+        for(var i=0;i<3;i++){var trip=await service.CreateAsync(owner,Input(tokens,owner),default);await service.CancelAsync(owner,trip.Id,default);cancelled.Add(trip.Id);}
+        var foreignTrip=await service.CreateAsync(foreign,Input(tokens,foreign),default);await service.CancelAsync(foreign,foreignTrip.Id,default);
+        var day=DateOnly.FromDateTime(h.Sessions.Clock.GetUtcNow().UtcDateTime).AddDays(-2);
+        var start=new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue),TimeSpan.FromHours(7)).ToUniversalTime();
+        var end=start.AddDays(1);
+        foreach(var (id,at) in new[]{(completed.Id,start),(cancelled[0],start.AddMilliseconds(-1)),(cancelled[1],end.AddMilliseconds(-1)),(cancelled[2],end),(foreignTrip.Id,start)})
+            await db.DispatchTrips.Where(t=>t.Id==id).ExecuteUpdateAsync(s=>s.SetProperty(t=>t.CreatedAt,at));
+        var date=day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        var first=await service.HistoryAsync(owner,1,null,default,"all",date);
+        Assert.Equal(cancelled[1],Assert.Single(first.Items).Id);Assert.NotNull(first.NextCursor);
+        var second=await service.HistoryAsync(owner,1,first.NextCursor,default,"all",date);
+        var row=Assert.Single(second.Items);Assert.Equal(completed.Id,row.Id);Assert.Null(second.NextCursor);
+        Assert.True(row.DistanceMeters>0);Assert.Equal("cash",row.PaymentMethod);
+        Assert.Equal(completed.Id,Assert.Single((await service.HistoryAsync(owner,20,null,default,"completed",date)).Items).Id);
+        Assert.Equal(cancelled[1],Assert.Single((await service.HistoryAsync(owner,20,null,default,"cancelled",date)).Items).Id);
+        Assert.Equal(3,(await service.HistoryAsync(owner,20,null,default,"cancelled",null)).Items.Count);
+        Assert.Single((await service.HistoryAsync(foreign,20,null,default,"all",date)).Items);
+        Assert.Equal(cancelled[0],Assert.Single((await service.HistoryAsync(owner,20,null,default,"all",day.AddDays(-1).ToString("yyyy-MM-dd"))).Items).Id);
+        Assert.Empty((await service.HistoryAsync(owner,20,null,default,"all",day.AddDays(-2).ToString("yyyy-MM-dd"))).Items);
+        foreach(var invalid in new[]{"COMPLETED","pending","unmatched",""})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryAsync(owner,20,null,default,invalid,null))).StatusCode);
+        foreach(var invalid in new[]{"2026-02-30","2026-2-1","2026-01-01T00:00:00Z","0001-01-01","9999-12-31",""})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryAsync(owner,20,null,default,"all",invalid))).StatusCode);
+    }
+
+    [Fact]
     public async Task HistoryRejectsInvalidPagingAndRebookNeedsNewQuoteAndExplicitCreation()
     {
         var h=new DispatchTestHarness(postgres);var owner=new CustomerIdentity("fixture-history",Guid.NewGuid().ToString("N"));
@@ -300,14 +383,23 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         return new(Guid.NewGuid(), quote.QuoteId, "motorbike", route, "Fixture pickup", "Fixture destination", "cash");
     }
 
-    private static CustomerBookingService Service(YMo_BE.Data.AppDbContext db, DispatchTestHarness h, CustomerQuoteTokens tokens, string? legacySetting, CustomerRatingService? ratings=null)
+    private static CustomerBookingService Service(YMo_BE.Data.AppDbContext db, DispatchTestHarness h, CustomerQuoteTokens tokens, string? legacySetting, CustomerRatingService? ratings=null,IDriverFileStorage? avatarFiles=null)
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
             ["CustomerBookings:Enabled"] = "true", ["CustomerBookings:DispatchEnabled"] = legacySetting }).Build();
         return new(db, tokens, new(), Options.Create(h.Settings), h.Sessions.Clock, new DevEnvironment(), config,
-            new DispatchBookingService(db, new(), h.Sessions.Clock, Options.Create(h.Settings), h.Events, h.Inbox, h.Sessions.Service(db)),ratings:ratings);
+            new DispatchBookingService(db, new(), h.Sessions.Clock, Options.Create(h.Settings), h.Events, h.Inbox, h.Sessions.Service(db)),ratings:ratings,avatarFiles:avatarFiles);
     }
 
+    private sealed class AvatarStorage : IDriverFileStorage
+    {
+        public static readonly byte[] Bytes=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG38AAAAASUVORK5CYII=");
+        public int Reads {get;private set;}
+        public (Guid,string)? LastRead {get;private set;}
+        public string ContentType {get;set;}="image/png";
+        public Task SaveAsync(Guid driverId,string key,Stream source,CancellationToken ct)=>throw new NotSupportedException();
+        public Task<DriverStoredFile> OpenReadAsync(Guid driverId,string key,CancellationToken ct){Reads++;LastRead=(driverId,key);return Task.FromResult(new DriverStoredFile(new MemoryStream(Bytes),ContentType));}
+    }
     private sealed class DevEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Development";

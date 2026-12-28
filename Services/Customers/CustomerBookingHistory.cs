@@ -22,11 +22,25 @@ public sealed partial class CustomerBookingService
             throw InvalidHistory();
         return (new DateTimeOffset(ticks,TimeSpan.Zero),id);
     }
-    public async Task<CustomerTripHistoryPage> HistoryAsync(CustomerIdentity owner,int limit,string? cursor,CancellationToken ct)
+    public async Task<CustomerTripHistoryPage> HistoryAsync(CustomerIdentity owner,int limit,string? cursor,CancellationToken ct,string status="all",string? date=null)
     {
         RequireEnabled();
         if(limit is <1 or >50)throw InvalidHistory();
         var query=HistoryQuery(owner);
+        query=status switch {
+            "all"=>query,
+            "completed"=>query.Where(t=>t.Status==DispatchTripStatus.Completed),
+            "cancelled"=>query.Where(t=>t.Status==DispatchTripStatus.Cancelled),
+            _=>throw InvalidHistory()
+        };
+        if(date is not null)
+        {
+            if(!DateOnly.TryParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day)||
+               day==DateOnly.MinValue||day==DateOnly.MaxValue)throw InvalidHistory();
+            var start=new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue),TimeSpan.FromHours(7)).ToUniversalTime();
+            var end=start.AddDays(1);
+            query=query.Where(t=>t.CreatedAt>=start&&t.CreatedAt<end);
+        }
         if(cursor is not null)
         {
             var (at,id)=ParseCursor(cursor);
@@ -34,17 +48,17 @@ public sealed partial class CustomerBookingService
         }
         // Projection avoids loading collections, profile data and receipt/rating queries for each list entry.
         var rows=await query.OrderByDescending(t=>t.CreatedAt).ThenByDescending(t=>t.Id).Take(limit+1)
-            .Select(t=>new { t.Id,t.TripCode,t.Status,t.SeatCount,t.PickupLabel,t.DestinationLabel,t.CreatedAt,
+            .Select(t=>new { t.Id,t.TripCode,t.Status,t.SeatCount,t.PickupLabel,t.DestinationLabel,t.CreatedAt,t.DistanceMeters,
                 Amount=t.Fare==null?null:t.Fare.FareAmount,
                 Payment=t.Fare==null?(TripPaymentStatus?)null:t.Fare.PaymentStatus }).ToListAsync(ct);
         var items=rows.Take(limit).Select(r=>{
             if(r.Amount is not decimal amount||amount<=0||amount>10000000000m||r.Payment is null)
                 throw new BusinessException("BOOKING_DATA_UNAVAILABLE","Thông tin chuyến đi chưa đầy đủ.",503);
             var service=r.SeatCount switch {0=>"motorbike",4=>"car4",7=>"car7",_=>throw InvalidHistory()};
-            var status=r.Status switch {DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Cancelled=>"cancelled",DispatchTripStatus.Unmatched=>"unmatched",_=>throw InvalidHistory()};
+            var tripStatus=r.Status switch {DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Cancelled=>"cancelled",DispatchTripStatus.Unmatched=>"unmatched",_=>throw InvalidHistory()};
             var payment=r.Payment switch {TripPaymentStatus.Paid=>"paid",TripPaymentStatus.Cancelled=>"cancelled",TripPaymentStatus.Failed=>"failed",_=>"pending"};
-            return new CustomerHistoryItem(r.Id,r.TripCode,status,service,r.PickupLabel,r.DestinationLabel,checked((long)amount),
-                CustomerFarePolicy.Currency,payment,r.CreatedAt);
+            return new CustomerHistoryItem(r.Id,r.TripCode,tripStatus,service,r.PickupLabel,r.DestinationLabel,checked((long)amount),
+                CustomerFarePolicy.Currency,payment,r.CreatedAt,r.DistanceMeters,"cash");
         }).ToArray();
         var next=rows.Count>limit?rows[limit-1].CreatedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)+":"+rows[limit-1].Id.ToString("N"):null;
         return new(items,next);

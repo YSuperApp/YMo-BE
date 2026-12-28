@@ -7,13 +7,14 @@ using YMo_BE.Dispatch;
 using YMo_BE.DTOs.Customers;
 using YMo_BE.Enums;
 using YMo_BE.Helpers;
+using YMo_BE.Interfaces;
 
 namespace YMo_BE.Services.Customers;
 
 // New quote-bound bookings enter the same dispatcher as driver-facing trips.
 public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuoteTokens quotes, DispatchGrid grid,
     IOptions<DispatchOptions> dispatch, TimeProvider clock, IHostEnvironment env, IConfiguration config,
-    DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null, CustomerRatingService? ratings = null)
+    DispatchBookingService dispatchBookings, CustomerTripTrackingReader? tracking = null, CustomerRatingService? ratings = null, IDriverFileStorage? avatarFiles = null)
 {
     private void RequireEnabled() {
         if(!env.IsDevelopment()||!config.GetValue<bool>("CustomerBookings:Enabled"))
@@ -114,11 +115,13 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
 
     private async Task<CustomerAssignedDriver?> ReadAssignedDriverAsync(TripAssignment? assignment,CancellationToken ct) {
         if(assignment is null)return null;
-        return await (from d in db.DriverProfiles.AsNoTracking()
+        var driver = await (from d in db.DriverProfiles.AsNoTracking()
             join v in db.DriverVehicles.AsNoTracking() on d.Id equals v.DriverId
             where d.Id==assignment.DriverId && v.Id==assignment.VehicleId
-            select new CustomerAssignedDriver(d.FullName,d.AverageRating,v.Brand,v.Color,v.LicensePlate))
+            select new {d.Id,d.FullName,d.AverageRating,d.AvatarUrl,v.Brand,v.Color,v.LicensePlate})
             .SingleOrDefaultAsync(ct);
+        return driver is null ? null : new(driver.FullName,driver.AverageRating,driver.Brand,driver.Color,driver.LicensePlate,
+            DisplayableAvatar(driver.Id,driver.AvatarUrl));
     }
 
     private async Task<CustomerBookingResponse> MapAsync(DispatchTrip trip,CancellationToken ct) {

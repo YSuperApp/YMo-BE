@@ -84,6 +84,11 @@ examples/
 !/tests/YMo.Driver.Tests/DriverPushDeliveryTests.cs
 !/tests/YMo.Driver.Tests/DriverTopUpTests.cs
 !/tests/YMo.Driver.Tests/DriverTopUpGatewayTests.cs
+!/tests/YMo.Driver.Tests/CustomerQuoteLifetimeTests.cs
 !/docs/specs/driver-payos-top-up.md
 !/docs/specs/driver-native-top-up-qr.md
 !/docs/handoffs/driver-payos-top-up.md
+!/tests/MapsDiagnostics/
+!/tests/MapsDiagnostics/test_customer_maps.py
+!/docs/handoffs/customer-maps-diagnostics.md
+!/docs/handoffs/customer-trip-history-filters.md
