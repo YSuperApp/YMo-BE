@@ -96,7 +96,7 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
         double destinationLongitude, VehicleType vehicle, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(settings.Value.GoogleRoutesApiKey)) throw Unavailable();
-        try { return await ComputeRouteAsync(originLatitude, originLongitude, destinationLatitude, destinationLongitude, vehicle, ct); }
+        try { return await ComputeRouteAsync(originLatitude, originLongitude, destinationLatitude, destinationLongitude, vehicle, ct, includePolyline: true); }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or FormatException or OverflowException)
         {
             logger?.LogWarning("Active trip routing failed: Category={Category}", ex is HttpRequestException ? "NETWORK_ERROR" : "INVALID_RESPONSE");
@@ -105,12 +105,13 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Unavailable(); }
     }
     private async Task<RouteMetrics?> ComputeRouteAsync(double originLatitude, double originLongitude, double destinationLatitude,
-        double destinationLongitude, VehicleType vehicle, CancellationToken ct)
+        double destinationLongitude, VehicleType vehicle, CancellationToken ct, bool includePolyline = false)
     {
         static object Location(double latitude, double longitude) => new { location = new { latLng = new { latitude, longitude } } };
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://routes.googleapis.com/directions/v2:computeRoutes");
         request.Headers.Add("X-Goog-Api-Key", settings.Value.GoogleRoutesApiKey);
-        request.Headers.Add("X-Goog-FieldMask", "routes.distanceMeters,routes.duration");
+        request.Headers.Add("X-Goog-FieldMask", includePolyline
+            ? "routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline" : "routes.distanceMeters,routes.duration");
         request.Content = JsonContent.Create(new {
             origin = Location(originLatitude, originLongitude), destination = Location(destinationLatitude, destinationLongitude),
             travelMode = vehicle == VehicleType.Motorcycle ? "TWO_WHEELER" : "DRIVE",
@@ -138,7 +139,14 @@ public sealed class GooglePickupRouting(HttpClient http, IOptions<DispatchOption
         if (text.Length is < 2 or > 24 || !text.EndsWith('s') ||
             !double.TryParse(text[..^1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds) ||
             !double.IsFinite(seconds) || seconds is < 0 or > 86400) throw Unavailable();
-        return new(meters, (int)Math.Ceiling(seconds));
+        string? encodedPolyline = null;
+        if (includePolyline && route.TryGetProperty("polyline", out var polyline) && polyline.ValueKind == JsonValueKind.Object &&
+            polyline.TryGetProperty("encodedPolyline", out var encoded) && encoded.ValueKind == JsonValueKind.String)
+        {
+            var value = encoded.GetString();
+            if (value?.Length is > 0 and <= 100000) encodedPolyline = value;
+        }
+        return new(meters, (int)Math.Ceiling(seconds), encodedPolyline);
     }
     private static async Task<byte[]> ReadResponseAsync(HttpResponseMessage response, CancellationToken ct)
     {
