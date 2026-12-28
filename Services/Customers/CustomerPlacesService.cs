@@ -98,7 +98,14 @@ public sealed class CustomerPlacesService(HttpClient http, IOptions<CustomerPlac
     }
     private void LogFailure(string operation, string category, int? status) =>
         logger?.LogWarning("CustomerPlaces provider failure Operation={Operation} Category={Category} HttpStatus={HttpStatus}", operation, category, status);
-    private void RequireEnabled() { if (!settings.Value.Enabled || string.IsNullOrWhiteSpace(settings.Value.ApiKey)) throw Unavailable(); }
+    private void RequireEnabled()
+    {
+        var category = !settings.Value.Enabled ? "FEATURE_DISABLED" :
+            string.IsNullOrWhiteSpace(settings.Value.ApiKey) ? "KEY_MISSING" : null;
+        if (category is null) return;
+        LogFailure("configuration", category, null);
+        throw Unavailable();
+    }
     public static bool CoordinatesValid(double lat, double lng) => double.IsFinite(lat) && double.IsFinite(lng) && lat is >= -90 and <= 90 && lng is >= -180 and <= 180;
     private static string Text(JsonElement element, string name, int max) {
         if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out var property) || property.ValueKind != JsonValueKind.String) throw Unavailable();

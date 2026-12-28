@@ -20,13 +20,21 @@ static class Verify
     }
     static readonly string Token = Guid.NewGuid().ToString();
     const string SearchJson = "{\"suggestions\":[{\"placePrediction\":{\"placeId\":\"fixture-place\",\"text\":{\"text\":\"Public landmark\"}}}]}";
-    static (CustomerPlacesService Service, ProbeHandler Handler) Service(string response, bool enabled = true, HttpStatusCode status = HttpStatusCode.OK, string type = "application/json", ILogger<CustomerPlacesService>? logger = null) {
-        var handler = new ProbeHandler(response, status, type); var settings = Options.Create(new CustomerPlacesOptions { Enabled = enabled, ApiKey = "fixture-private-key" });
+    static (CustomerPlacesService Service, ProbeHandler Handler) Service(string response, bool enabled = true, HttpStatusCode status = HttpStatusCode.OK, string type = "application/json", ILogger<CustomerPlacesService>? logger = null, string key = "fixture-private-key") {
+        var handler = new ProbeHandler(response, status, type); var settings = Options.Create(new CustomerPlacesOptions { Enabled = enabled, ApiKey = key });
         return (new(new HttpClient(handler), settings, new(settings), logger), handler);
     }
     public static async Task Main() {
         var input = new PlaceSearchInput("Public landmark", Guid.Parse(Token));
         var disabled = Service(SearchJson, false); await Fails(() => disabled.Service.SearchAsync(input, default), 503, "PLACES_UNAVAILABLE"); Check(disabled.Handler.Calls == 0, "Disabled makes zero provider calls");
+        foreach (var (enabled, key, expected) in new[] { (false, "fixture-private-key", "FEATURE_DISABLED"), (true, " ", "KEY_MISSING") }) {
+            var configurationLog = new CaptureLogger();
+            var misconfigured = Service("{}", enabled, logger: configurationLog, key: key);
+            await Fails(() => misconfigured.Service.ReverseAsync(new(10.772, 106.698), default), 503, "PLACES_UNAVAILABLE");
+            Check(misconfigured.Handler.Calls == 0, "Configuration failure makes zero provider calls");
+            Check(configurationLog.Entries.Count == 1 && configurationLog.Entries[0].Contains("Operation=configuration") && configurationLog.Entries[0].Contains(expected), "Configuration 503 has an actionable safe log");
+            Check(configurationLog.Entries.All(entry => !entry.Contains("fixture-private-key") && !entry.Contains("10.772") && !entry.Contains("106.698")), "Configuration log excludes key and coordinates");
+        }
         var valid = Service(SearchJson); var result = await valid.Service.SearchAsync(input, default); Check(result.Suggestions.Single().PlaceId == "fixture-place", "Search decoding"); Check(valid.Handler.Path == "/v1/places:autocomplete" && valid.Handler.KeyHeader, "Fixed host API-key header"); Check(valid.Handler.Body!.Contains("sessionToken") && valid.Handler.Body.Contains("includedRegionCodes"), "VN session contract");
         foreach (var query in new[] { " ", "a", new string('a', 201), "line\nquery" }) { var service = Service(SearchJson); await Fails(() => service.Service.SearchAsync(new(query, Guid.Parse(Token)), default), 400, "PLACES_INPUT_INVALID"); Check(service.Handler.Calls == 0, "Bad input before transport"); }
         await Fails(() => Service(SearchJson).Service.SearchAsync(new("Good", Guid.Empty), default), 400, "PLACES_INPUT_INVALID");

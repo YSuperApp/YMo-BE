@@ -88,3 +88,6 @@ examples/
 !/docs/specs/driver-payos-top-up.md
 !/docs/specs/driver-native-top-up-qr.md
 !/docs/handoffs/driver-payos-top-up.md
+!/tests/MapsDiagnostics/
+!/tests/MapsDiagnostics/test_customer_maps.py
+!/docs/handoffs/customer-maps-diagnostics.md
