@@ -91,3 +91,4 @@ examples/
 !/tests/MapsDiagnostics/
 !/tests/MapsDiagnostics/test_customer_maps.py
 !/docs/handoffs/customer-maps-diagnostics.md
+!/docs/handoffs/customer-trip-history-filters.md

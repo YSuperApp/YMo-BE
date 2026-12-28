@@ -1,0 +1,7 @@
+# Customer trip history filters
+
+- GET `/api/customer/trips/history` accepts optional `status=all|completed|cancelled` and `date=YYYY-MM-DD`. Omitted filters preserve existing behavior. Invalid values use HISTORY_INVALID/400. No schema or migration change.
+- Date bounds are [Vietnam local midnight, next midnight), converted to UTC before querying. They use the existing customer history CreatedAt timestamp. Status/date predicates apply to the existing owner/quote-bound terminal query before the existing CreatedAt/Id keyset and limit. Other customers, active trips and legacy non-customer flows remain excluded; unmatched trips remain under all.
+- List DTO additively includes nullable distanceMeters and paymentMethod. Values come from existing customer booking data; payment is cash for this booking flow. No live driver position, assignment, token or quote is exposed. Existing DTO construction and service call sites remain source compatible via optional parameters.
+- Verification: three PostgreSQL-backed CustomerBookingDispatchTests.History tests passed, covering old stable cursor/ownership/detail/rebook behavior, strict input, combined filters before pagination, inclusive/exclusive UTC+7 boundaries and metadata. Tests use only a randomly named local fixture database and simulate routing/driver dependencies. No production request or migration was run.
+- Deploy this backend together with the customer history UI. The client rejects responses that do not match requested status/day instead of silently filtering only the first page. No deployment performed.

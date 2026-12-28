@@ -24,8 +24,9 @@ public sealed class CustomerTripsController(CustomerBookingService bookings) : C
     [HttpGet("latest-completed")]
     public Task<CustomerActiveBookingResponse> LatestCompleted(CancellationToken ct)=>bookings.LatestCompletedAsync(Owner,ct);
     [HttpGet("history")]
-    public Task<CustomerTripHistoryPage> History([FromQuery] int limit=20,[FromQuery] string? cursor=null,CancellationToken ct=default)
-        =>bookings.HistoryAsync(Owner,limit,cursor,ct);
+    public Task<CustomerTripHistoryPage> History([FromQuery] int limit=20,[FromQuery] string? cursor=null,
+        [FromQuery] string status="all",[FromQuery] string? date=null,CancellationToken ct=default)
+        =>bookings.HistoryAsync(Owner,limit,cursor,ct,status,date);
     [HttpGet("history/{id:guid}")]
     public Task<CustomerHistoryDetail> HistoryDetail(Guid id,CancellationToken ct)=>bookings.HistoryDetailAsync(Owner,id,ct);
     [HttpGet("{id:guid}")]

@@ -259,6 +259,41 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
     }
 
     [Fact]
+    public async Task HistoryFiltersBeforePaginationWithVietnamDayBoundariesAndOwnerIsolation()
+    {
+        var h=new DispatchTestHarness(postgres);var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-filter",Guid.NewGuid().ToString("N"));
+        var foreign=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var service=Service(db,h,tokens,null,Ratings(db,h));
+        var completed=await service.CreateAsync(owner,Input(tokens,owner),default);await Finish(h,driver.DriverId,completed.Id);
+        var cancelled=new List<Guid>();
+        for(var i=0;i<3;i++){var trip=await service.CreateAsync(owner,Input(tokens,owner),default);await service.CancelAsync(owner,trip.Id,default);cancelled.Add(trip.Id);}
+        var foreignTrip=await service.CreateAsync(foreign,Input(tokens,foreign),default);await service.CancelAsync(foreign,foreignTrip.Id,default);
+        var day=DateOnly.FromDateTime(h.Sessions.Clock.GetUtcNow().UtcDateTime).AddDays(-2);
+        var start=new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue),TimeSpan.FromHours(7)).ToUniversalTime();
+        var end=start.AddDays(1);
+        foreach(var (id,at) in new[]{(completed.Id,start),(cancelled[0],start.AddMilliseconds(-1)),(cancelled[1],end.AddMilliseconds(-1)),(cancelled[2],end),(foreignTrip.Id,start)})
+            await db.DispatchTrips.Where(t=>t.Id==id).ExecuteUpdateAsync(s=>s.SetProperty(t=>t.CreatedAt,at));
+        var date=day.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        var first=await service.HistoryAsync(owner,1,null,default,"all",date);
+        Assert.Equal(cancelled[1],Assert.Single(first.Items).Id);Assert.NotNull(first.NextCursor);
+        var second=await service.HistoryAsync(owner,1,first.NextCursor,default,"all",date);
+        var row=Assert.Single(second.Items);Assert.Equal(completed.Id,row.Id);Assert.Null(second.NextCursor);
+        Assert.True(row.DistanceMeters>0);Assert.Equal("cash",row.PaymentMethod);
+        Assert.Equal(completed.Id,Assert.Single((await service.HistoryAsync(owner,20,null,default,"completed",date)).Items).Id);
+        Assert.Equal(cancelled[1],Assert.Single((await service.HistoryAsync(owner,20,null,default,"cancelled",date)).Items).Id);
+        Assert.Equal(3,(await service.HistoryAsync(owner,20,null,default,"cancelled",null)).Items.Count);
+        Assert.Single((await service.HistoryAsync(foreign,20,null,default,"all",date)).Items);
+        Assert.Equal(cancelled[0],Assert.Single((await service.HistoryAsync(owner,20,null,default,"all",day.AddDays(-1).ToString("yyyy-MM-dd"))).Items).Id);
+        Assert.Empty((await service.HistoryAsync(owner,20,null,default,"all",day.AddDays(-2).ToString("yyyy-MM-dd"))).Items);
+        foreach(var invalid in new[]{"COMPLETED","pending","unmatched",""})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryAsync(owner,20,null,default,invalid,null))).StatusCode);
+        foreach(var invalid in new[]{"2026-02-30","2026-2-1","2026-01-01T00:00:00Z","0001-01-01","9999-12-31",""})
+            Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryAsync(owner,20,null,default,"all",invalid))).StatusCode);
+    }
+
+    [Fact]
     public async Task HistoryRejectsInvalidPagingAndRebookNeedsNewQuoteAndExplicitCreation()
     {
         var h=new DispatchTestHarness(postgres);var owner=new CustomerIdentity("fixture-history",Guid.NewGuid().ToString("N"));
