@@ -14,7 +14,7 @@ public sealed class CustomerQuoteService(CustomerRouteService routes, ICustomerF
         var schedule=await rates.GetAsync(ct);
         if(schedule.Status!="available") return new(route,[],"unavailable",schedule.Source);
         try {
-            var expiry=clock.GetUtcNow().AddMinutes(5);
+            var expiry=clock.GetUtcNow().AddMinutes(30);
             var quotes=CustomerFarePolicy.ServicesFor(route.TravelMode).Select(service=>
                 tokens.Issue(input,route,service,CustomerFarePolicy.Calculate(service,route.DistanceMeters,schedule),expiry,owner)).ToArray();
             return new(route,quotes,"available",schedule.Source);
