@@ -1,5 +1,14 @@
 # Driver office registration
 
+## Management detail page
+
+- New `AdminDriverDetailsService` and explicit DTOs expose summary, bounded activity/notes and existing completed/cancelled trip history. Routes: `GET /drivers/{id}/summary`, `GET /drivers/{id}/activity?page=1&pageSize=10&notesOnly=true|false`, `GET /drivers/{id}/trips`; all under `/api/admin` with DB session + `drivers.view`.
+- Summary uses actual accepted trip assignments, completed/cancelled completion rate, closed session seconds plus elapsed open session time, rating aggregate, wallet balances and first activation audit. No ratings/ended trips means null averages/rates. Bank data is restricted to name and last four account digits.
+- `PUT /drivers/{id}/record` requires view + `drivers.review`, locks the driver row, preserves account state, checks DOB/gender/name/area and requires identity fields to match the saved identity document. Draft profiles stay in intake. Saves a profile-update audit atomically.
+- `POST /drivers/{id}/notes` requires view + `drivers.review`, appends trimmed 1–2,000 character internal text to `AdminAuditLogs` (`Action=driver.note.add`, `EntityType=DriverProfile`, driver GUID in EntityId, content in Description, actor/time fields). Notes are append-only, not exposed by driver-app routes; history projection excludes raw audit JSON except numeric review status.
+- Repository now stages admin review audits inside the same row-lock transaction as document/vehicle/account review. Controller passes the authenticated actor; existing legacy service tokens keep their prior behavior without inventing an admin identity.
+- No new table/migration/package or live DB change. Verified 32 office/profile/trip-history/admin-auth tests plus an expanded HTTP pass for successful manager note/profile writes, draft update rejection, and read-only denials. Fixtures prove real aggregate counts/hours/wallet/ratings, masked bank digits, identity protection, scoped notes and persisted review history.
+
 ## Management table API metadata
 
 - `GET /api/admin/drivers` accepts optional exact `operatingArea` (trimmed, <=255 chars) and existing 1–50 page size. Management still restricts statuses to Active/Suspended/Locked; incomplete office profiles remain in the draft endpoint.

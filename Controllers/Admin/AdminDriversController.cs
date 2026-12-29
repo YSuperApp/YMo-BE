@@ -12,9 +12,14 @@ using YMo_BE.Services;
 namespace YMo_BE.Controllers.Admin;
 
 [ApiController,Route("api/admin/drivers"),Authorize(Policy=AdminAuthentication.SessionPolicy),EnableCors(AdminAuthentication.CorsPolicy)]
-public sealed class AdminDriversController(AdminDriverOfficeService office,DriverFileUploadService uploads,IDriverFileStorage storage):ControllerBase
+public sealed class AdminDriversController(AdminDriverOfficeService office,DriverFileUploadService uploads,IDriverFileStorage storage,AdminDriverDetailsService details,DriverTripHistoryService tripHistory):ControllerBase
 {
     private Guid Actor=>Guid.TryParse(User.FindFirstValue("admin_id"),out var id)&&id!=Guid.Empty?id:throw new BusinessException("ADMIN_REQUIRED","Vui lòng đăng nhập quản trị.",401);
+    [HttpGet("{id:guid}/summary"),Authorize(Policy=AdminPermissionCodes.DriversView)]public Task<AdminDriverSummary> Summary(Guid id,CancellationToken ct)=>details.SummaryAsync(id,ct);
+    [HttpGet("{id:guid}/activity"),Authorize(Policy=AdminPermissionCodes.DriversView)]public Task<PageResult<AdminDriverActivity>> Activity(Guid id,[FromQuery]int page=1,[FromQuery]int pageSize=20,[FromQuery]bool notesOnly=false,CancellationToken ct=default)=>details.ActivityAsync(id,page,pageSize,notesOnly,ct);
+    [HttpGet("{id:guid}/trips"),Authorize(Policy=AdminPermissionCodes.DriversView)]public async Task<DriverTripHistoryResponse> Trips(Guid id,[FromQuery]DriverTripHistoryInput input,CancellationToken ct){await office.DetailAsync(id,ct);return await tripHistory.ReadAsync(id,input,ct);}
+    [HttpPost("{id:guid}/notes"),Authorize(Policy=AdminPermissionCodes.DriversView),Authorize(Policy=AdminPermissionCodes.DriversReview)]public async Task<IActionResult> Note(Guid id,AdminDriverNoteInput input,CancellationToken ct){await details.AddNoteAsync(Actor,id,input,ct);return NoContent();}
+    [HttpPut("{id:guid}/record"),Authorize(Policy=AdminPermissionCodes.DriversView),Authorize(Policy=AdminPermissionCodes.DriversReview)]public async Task<AdminDriverOfficeDetail> Update(Guid id,AdminDriverUpdateInput input,CancellationToken ct){await details.UpdateAsync(Actor,id,input,ct);return await office.DetailAsync(id,ct);}
     [HttpGet,Authorize(Policy=AdminPermissionCodes.DriversView)] public Task<AdminDriverListPage> List([FromQuery]string? search=null,[FromQuery]DriverStatus? status=null,[FromQuery]VehicleType? vehicleType=null,[FromQuery]int page=1,[FromQuery]int pageSize=20,[FromQuery]string? operatingArea=null,CancellationToken ct=default)=>office.ListAsync(search,status,vehicleType,page,pageSize,ct,operatingArea:operatingArea);
     [HttpGet("operating-areas"),Authorize(Policy=AdminPermissionCodes.DriversView)] public Task<IReadOnlyList<string>> Areas(CancellationToken ct)=>office.OperatingAreasAsync(ct);
     [HttpGet("office-drafts"),Authorize(Policy=AdminPermissionCodes.DriversOfficeRegister)] public Task<AdminDriverListPage> Drafts([FromQuery]string? search=null,[FromQuery]int page=1,CancellationToken ct=default)=>office.ListAsync(search,null,null,page,20,ct,officeDraftsOnly:true);

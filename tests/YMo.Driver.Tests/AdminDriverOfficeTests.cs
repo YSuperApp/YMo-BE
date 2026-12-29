@@ -117,6 +117,50 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
         Assert.Empty((await service.ListAsync(email,null,null,1,10,default,operatingArea:"Other-fixture-area")).Items);
         Assert.Contains(input.Profile.OperatingArea,await service.OperatingAreasAsync(default));
     }
+    [Fact]public async Task DetailSummaryAndNotesUseRealDataAndStayScopedToOneDriver()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var office=Service(db);
+        var created=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);var id=created.Onboarding.Profile.Id;
+        await office.SaveAsync(actor,id,Complete(id),default);await office.ActivateAsync(actor,id,new(true,true),default);
+        var details=new AdminDriverDetailsService(db,new DriverRepository(db),Clock);var summary=await details.SummaryAsync(id,default);
+        Assert.Equal(Clock.Now,summary.JoinedAt);Assert.Equal(0,summary.TotalTrips);Assert.Equal(0,summary.TotalOnlineSeconds);Assert.Null(summary.AverageRating);Assert.Null(summary.CompletionRate);Assert.Equal(0m,summary.Balance);
+        await details.AddNoteAsync(actor,id,new(){Content="  Fixture note only  "},default);
+        var notes=await details.ActivityAsync(id,1,10,true,default);Assert.Single(notes.Items);Assert.Equal("Fixture note only",notes.Items[0].Description);
+        Assert.True((await details.ActivityAsync(id,1,10,false,default)).TotalCount>=4);
+        await Assert.ThrowsAsync<BusinessException>(()=>details.AddNoteAsync(actor,id,new(){Content="  "},default));
+        await Assert.ThrowsAsync<BusinessException>(()=>details.AddNoteAsync(actor,id,new(){Content=new string('x',2001)},default));
+        await Assert.ThrowsAsync<BusinessException>(()=>details.SummaryAsync(Guid.NewGuid(),default));
+        await Assert.ThrowsAsync<BusinessException>(()=>details.ActivityAsync(id,0,1000,false,default));
+    }
+    [Fact]public async Task ManagedProfileUpdatePreservesIdentityStatusAndRecordsReviewHistory()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var office=Service(db);
+        var created=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);var id=created.Onboarding.Profile.Id;
+        await office.SaveAsync(actor,id,Complete(id),default);await office.ActivateAsync(actor,id,new(true,true),default);
+        var details=new AdminDriverDetailsService(db,new DriverRepository(db),Clock);
+        var input=new AdminDriverUpdateInput{FullName="Office Driver",DateOfBirth=new(1995,1,1),Gender=Gender.Male,OperatingArea="Updated area"};
+        await details.UpdateAsync(actor,id,input,default);var saved=await office.DetailAsync(id,default);Assert.Equal("Updated area",saved.Onboarding.Profile.OperatingArea);Assert.Equal(DriverStatus.Active,saved.Onboarding.Profile.Status);
+        input.FullName="Another person";Assert.Equal("IDENTITY_MISMATCH",(await Assert.ThrowsAsync<BusinessException>(()=>details.UpdateAsync(actor,id,input,default))).Code);
+        var harness=new SessionHarness(postgres);await harness.Profiles(db).ReviewDriverAsync(id,new(DriverStatus.Locked),default,actor);
+        var activity=await details.ActivityAsync(id,1,20,false,default);Assert.Contains(activity.Items,item=>item.Action=="driver.profile.update");Assert.Contains(activity.Items,item=>item.Action=="driver.account.review"&&item.Status==6);
+    }
+    [Fact]public async Task DetailSummaryAggregatesRealTripsHoursRatingsAndOnlyReturnsBankLastFour()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var office=Service(db);
+        var created=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);var id=created.Onboarding.Profile.Id;
+        await office.SaveAsync(actor,id,Complete(id),default);await office.ActivateAsync(actor,id,new(true,true),default);
+        var profile=await db.DriverProfiles.SingleAsync(p=>p.Id==id);profile.AverageRating=4.5m;profile.RatingCount=2;
+        var wallet=await db.DriverWallets.SingleAsync(w=>w.DriverId==id);wallet.Balance=123000m;wallet.HeldBalance=20000m;
+        db.DriverBanks.Add(new(){DriverId=id,BankCode="FIXTURE",BankName="Synthetic Bank",AccountNumber="1234567890",AccountHolderName="Office Driver",CreatedAt=Clock.Now,UpdatedAt=Clock.Now});
+        var session=new DriverSession{DriverId=id,StartedAt=Clock.Now.AddHours(-1),EndedAt=Clock.Now,TotalOnlineSeconds=3600,CompletedTripCount=1,Status=SessionStatus.Completed,VerificationResult=new(){FaceMatched=true,LivenessPassed=true,ReferenceId="fixture",VerifiedAt=Clock.Now.AddHours(-1)}};db.DriverSessions.Add(session);
+        foreach(var status in new[]{YMo_BE.Dispatch.TripAssignmentStatus.Completed,YMo_BE.Dispatch.TripAssignmentStatus.Cancelled}){
+            var trip=DispatchDatabaseTests.Trip();trip.Status=status==YMo_BE.Dispatch.TripAssignmentStatus.Completed?YMo_BE.Dispatch.DispatchTripStatus.Completed:YMo_BE.Dispatch.DispatchTripStatus.Cancelled;trip.EndedAt=Clock.Now;trip.UpdatedAt=Clock.Now;
+            trip.Assignments.Add(new(){DriverId=id,DriverSessionId=session.Id,Status=status,AcceptedAt=Clock.Now.AddMinutes(-10),EndedAt=Clock.Now,UpdatedAt=Clock.Now});db.DispatchTrips.Add(trip);
+        }
+        await db.SaveChangesAsync();var summary=await new AdminDriverDetailsService(db,new DriverRepository(db),Clock).SummaryAsync(id,default);
+        Assert.Equal(2,summary.TotalTrips);Assert.Equal(1,summary.CompletedTrips);Assert.Equal(1,summary.CancelledTrips);Assert.Equal(50m,summary.CompletionRate);Assert.Equal(3600,summary.TotalOnlineSeconds);Assert.Equal(4.5m,summary.AverageRating);Assert.Equal(123000m,summary.Balance);Assert.Equal("7890",summary.BankAccountLast4);
+        Assert.DoesNotContain("1234567890",System.Text.Json.JsonSerializer.Serialize(summary));
+    }
     private static AdminOfficeDriverInput Complete(Guid id)
     {
         var key=$"drivers/{id:D}/uploads/paper.png";

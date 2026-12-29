@@ -46,6 +46,17 @@ public sealed class AdminDriverOfficeHttpTests
             Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync("api/admin/drivers/operating-areas")).StatusCode);
             var response=await creator.PostAsJsonAsync("api/admin/drivers",create);Assert.Equal(HttpStatusCode.Created,response.StatusCode);
             var draft=(await response.Content.ReadFromJsonAsync<AdminDriverOfficeDetail>())!;var id=draft.Onboarding.Profile.Id;
+            using var manager=await Login(api,"office-root@example.test",password);
+            Assert.Equal(HttpStatusCode.NoContent,(await manager.PostAsJsonAsync($"api/admin/drivers/{id}/notes",new{content="HTTP fixture note"})).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await manager.PutAsJsonAsync($"api/admin/drivers/{id}/record",new{fullName="Office HTTP Driver",dateOfBirth="1995-01-01",gender=1,operatingArea="Fixture"})).StatusCode);
+            var updated=await manager.PutAsJsonAsync($"api/admin/drivers/{existing.Profile.Id}/record",new{fullName=existing.Profile.FullName,dateOfBirth=existing.Profile.DateOfBirth,gender=existing.Profile.Gender,operatingArea="HTTP updated area"});updated.EnsureSuccessStatusCode();
+            Assert.Equal("HTTP updated area",(await updated.Content.ReadFromJsonAsync<AdminDriverOfficeDetail>())!.Onboarding.Profile.OperatingArea);
+            Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync($"api/admin/drivers/{id}/summary")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync($"api/admin/drivers/{id}/activity")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync($"api/admin/drivers/{id}/trips")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await creator.GetAsync($"api/admin/drivers/{id}/summary")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await viewer.PostAsJsonAsync($"api/admin/drivers/{id}/notes",new{content="Fixture note"})).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await viewer.PutAsJsonAsync($"api/admin/drivers/{id}/record",new{fullName="Fixture",operatingArea="Fixture"})).StatusCode);
             Assert.Equal(HttpStatusCode.OK,(await creator.GetAsync($"api/admin/drivers/{id}/office")).StatusCode);
             Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync($"api/admin/drivers/{id}/record")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden,(await viewer.GetAsync($"api/admin/drivers/{id}/office")).StatusCode);

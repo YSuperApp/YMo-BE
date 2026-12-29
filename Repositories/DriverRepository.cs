@@ -66,4 +66,5 @@ public sealed class DriverRepository(AppDbContext db) : IDriverRepository
     public void AddSession(DriverSession session) => db.DriverSessions.Add(session);
     public void AddVehicle(DriverVehicle vehicle) => db.DriverVehicles.Add(vehicle);
     public void AddDocuments(DriverDocument documents) => db.DriverDocuments.Add(documents);
+    public void AddAdminAudit(AdminAuditLog audit) => db.AdminAuditLogs.Add(audit);
 }
