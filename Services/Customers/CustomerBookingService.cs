@@ -40,7 +40,7 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
         if(input.RequestId==Guid.Empty||string.IsNullOrWhiteSpace(input.QuoteId)||input.QuoteId.Length>4096||
             input.Route?.Origin is null||input.Route.Destination is null||!Label(input.PickupLabel)||!Label(input.DestinationLabel)||
             input.PaymentMethod!="cash"||input.ServiceId is not ("motorbike" or "car4" or "car7")) throw Invalid();
-        var normalized=input with {PickupLabel=input.PickupLabel.Trim(),DestinationLabel=input.DestinationLabel.Trim()};
+        var normalized=input with {PickupLabel=input.PickupLabel.Trim(),DestinationLabel=input.DestinationLabel.Trim(),ScheduledPickupAt=input.ScheduledPickupAt?.ToUniversalTime()};
         var hash=Hash(normalized);
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         // Serialize all attempts per authenticated customer, not just the same request ID.
@@ -68,6 +68,9 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
         // Driver wire contract currently permits labels of at most 180 characters.
         if(pickup.Length>180||destination.Length>180)throw Invalid();
         var now=clock.GetUtcNow();
+        if(normalized.ScheduledPickupAt is {} scheduled && (scheduled <= now || scheduled > now.AddDays(30)))
+            throw new BusinessException("SCHEDULE_INVALID","Vui lòng chọn giờ đón trong tương lai và trong vòng 30 ngày.",400);
+        var dispatchAt=normalized.ScheduledPickupAt??now;
         var trip=new DispatchTrip {
             RequestId=input.RequestId,CustomerIssuer=owner.Issuer,CustomerSubject=owner.Subject,
             BookingQuoteNonce=claims.Nonce,BookingRequestHash=hash,BookingTariffVersion=claims.TariffVersion,BookingVersion=1,
@@ -78,8 +81,9 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
             PickupLabel=pickup,DestinationLabel=destination,
             DistanceMeters=claims.DistanceMeters,DurationSeconds=claims.DurationSeconds,
             PickupCell=grid.Cell(claims.Pickup.Latitude,claims.Pickup.Longitude,dispatch.Value.H3Resolution),
-            Status=DispatchTripStatus.Searching,CreatedAt=now,UpdatedAt=now,DispatchAt=now,
-            NextAttemptAt=now,SearchUntil=now.AddSeconds(dispatch.Value.SearchLifetimeSeconds),
+            Status=normalized.ScheduledPickupAt is null?DispatchTripStatus.Searching:DispatchTripStatus.PendingDispatch,
+            ScheduledPickupAt=normalized.ScheduledPickupAt,CreatedAt=now,UpdatedAt=now,DispatchAt=dispatchAt,
+            NextAttemptAt=dispatchAt,SearchUntil=dispatchAt.AddSeconds(dispatch.Value.SearchLifetimeSeconds),
         };
         trip.Fare=new TripFare {TripId=trip.Id,FareAmount=claims.Amount,PaymentMethod=DispatchPayment.Cash,PaymentStatus=TripPaymentStatus.Pending};
         db.DispatchTrips.Add(trip);
@@ -129,7 +133,7 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
             trip.BookingVersion<1||trip.SeatCount is null)throw new BusinessException("BOOKING_DATA_UNAVAILABLE","Thông tin chuyến đi chưa đầy đủ.",503);
         var service=trip.SeatCount switch {0=>"motorbike",4=>"car4",7=>"car7",_=>throw Invalid()};
         var assignment=trip.Assignments.SingleOrDefault(x=>x.EndedAt==null);
-        var status=trip.Status switch {DispatchTripStatus.PendingDispatch=>"pending-dispatch",DispatchTripStatus.Cancelled=>"cancelled",
+        var status=trip.Status switch {DispatchTripStatus.PendingDispatch=>trip.ScheduledPickupAt is null?"pending-dispatch":"scheduled",DispatchTripStatus.Cancelled=>"cancelled",
             DispatchTripStatus.Searching=>"searching",DispatchTripStatus.Assigned=>assignment?.Status==TripAssignmentStatus.Arrived?"arrived":"assigned",DispatchTripStatus.InProgress=>"in-progress",
             DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Unmatched=>"unmatched",_=>"arrived"};
         // Keep completed driver information in the additive receipt, not the active-driver field.
@@ -147,6 +151,6 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
         return new(trip.Id,trip.TripCode,status,trip.BookingVersion,service,trip.PickupLabel,trip.DestinationLabel,distance,duration,
             checked((long)amount),CustomerFarePolicy.Currency,"cash",trip.Fare.PaymentStatus==TripPaymentStatus.Cancelled?"cancelled":
             trip.Fare.PaymentStatus==TripPaymentStatus.Paid?"paid":trip.Fare.PaymentStatus==TripPaymentStatus.Failed?"failed":"pending",trip.CreatedAt,trip.UpdatedAt,trip.Status==DispatchTripStatus.Searching?trip.SearchUntil:null,await ReadAssignedDriverAsync(assignment,ct),
-            tracking is null ? null : await tracking.ReadAsync(trip,assignment,ct),receipt,cancellation);
+            tracking is null ? null : await tracking.ReadAsync(trip,assignment,ct),receipt,cancellation,trip.ScheduledPickupAt);
     }
 }

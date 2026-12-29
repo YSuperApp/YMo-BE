@@ -63,6 +63,14 @@ builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<App
 builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddCustomerPlaces(builder.Configuration);
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerScheduleProcessor>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerNotificationService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerPushProcessor>();
+builder.Services.Configure<YMo_BE.Services.Customers.CustomerPushOptions>(builder.Configuration.GetSection("CustomerPush"));
+builder.Services.AddHttpClient<YMo_BE.Services.Customers.ICustomerPushTransport,YMo_BE.Services.Customers.CustomerPushTransport>(http=>http.Timeout=TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler{AllowAutoRedirect=false}).RemoveAllLoggers();
+builder.Services.AddHostedService<YMo_BE.Services.Customers.CustomerScheduleWorker>();
+builder.Services.AddHostedService<YMo_BE.Services.Customers.CustomerPushWorker>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerRatingService>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerProfileService>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerSupportService>();

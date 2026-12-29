@@ -29,6 +29,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<TripAssignment> TripAssignments => Set<TripAssignment>();
     public DbSet<CustomerTripRating> CustomerTripRatings => Set<CustomerTripRating>();
     public DbSet<CustomerSupportRequest> CustomerSupportRequests => Set<CustomerSupportRequest>();
+    public DbSet<CustomerNotification> CustomerNotifications => Set<CustomerNotification>();
+    public DbSet<CustomerPushDevice> CustomerPushDevices => Set<CustomerPushDevice>();
+    public DbSet<CustomerPushDelivery> CustomerPushDeliveries => Set<CustomerPushDelivery>();
     public DbSet<TripFare> TripFares => Set<TripFare>();
     public DbSet<FareRateTier> FareRateTiers => Set<FareRateTier>();
 
