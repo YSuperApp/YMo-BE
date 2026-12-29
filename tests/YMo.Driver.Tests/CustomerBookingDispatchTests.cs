@@ -481,6 +481,35 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         public Task<CustomerPushResult> ReceiptAsync(string ticket,CancellationToken ct){Receipts++;return Task.FromResult(new CustomerPushResult("delivered"));}
     }
 
+    [Fact] public async Task CustomerScheduleListFiltersOwnersStatusesAndPagesByPickupTime()
+    {
+        var h=new DispatchTestHarness(postgres);var owner=new CustomerIdentity("schedule-list",Guid.NewGuid().ToString("N"));
+        var other=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var service=Service(db,h,tokens,null);
+        var pickup=h.Sessions.Clock.GetUtcNow().AddHours(1);
+        var ids=new List<Guid>();
+        for(var i=0;i<3;i++) {
+            var trip=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=pickup},default);
+            await service.CancelAsync(owner,trip.Id,default);ids.Add(trip.Id);
+        }
+        var immediate=await service.CreateAsync(owner,Input(tokens,owner),default);await service.CancelAsync(owner,immediate.Id,default);
+        var upcoming=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=pickup.AddHours(4)},default);
+        await service.CreateAsync(other,Input(tokens,other) with {ScheduledPickupAt=pickup},default);
+        var first=await service.SchedulesAsync(owner,"cancelled",2,null,default);
+        Assert.Equal(1,first.UpcomingCount);Assert.Equal(3,first.CancelledCount);
+        var expected=ids.OrderByDescending(x=>x).ToArray();
+        Assert.Equal(expected.Take(2),first.Items.Select(x=>x.Id));Assert.NotNull(first.NextCursor);
+        var second=await service.SchedulesAsync(owner,"cancelled",2,first.NextCursor,default);
+        Assert.Equal(expected[2],Assert.Single(second.Items).Id);Assert.Null(second.NextCursor);
+        var pending=await service.SchedulesAsync(owner,"upcoming",20,null,default);
+        var item=Assert.Single(pending.Items);Assert.Equal(upcoming.Id,item.Id);Assert.Equal("scheduled",item.Status);Assert.Equal(pickup.AddHours(4),item.ScheduledPickupAt);
+        var foreign=await service.SchedulesAsync(other,"cancelled",20,null,default);Assert.Empty(foreign.Items);Assert.Equal(0,foreign.CancelledCount);
+        Assert.Empty((await service.SchedulesAsync(new CustomerIdentity("another-issuer",owner.Subject),"cancelled",20,null,default)).Items);
+        Assert.Equal("SCHEDULE_QUERY_INVALID",(await Assert.ThrowsAsync<BusinessException>(()=>service.SchedulesAsync(owner,"all",20,null,default))).Code);
+        Assert.Equal("SCHEDULE_QUERY_INVALID",(await Assert.ThrowsAsync<BusinessException>(()=>service.SchedulesAsync(owner,"upcoming",0,null,default))).Code);
+    }
+
     private static async Task Finish(DispatchTestHarness h,Guid driverId,Guid tripId)
     {
         Assert.NotNull(await h.Run(s=>s.TryOfferAsync(tripId,new(driverId,120,700),default)));

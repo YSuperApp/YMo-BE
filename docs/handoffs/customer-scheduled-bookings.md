@@ -1,6 +1,7 @@
 # Customer scheduled bookings
 
 ## Behavior
+- GET `/api/customer/trips/schedules?status=upcoming|cancelled&limit=20&cursor=...` lists owner-only quote-bound scheduled trips. Counts are computed before paging; upcoming sorts by pickup time ascending, cancelled descending. Immediate bookings and completed/unmatched schedules are excluded from these two tabs. No schema change for this endpoint.
 - POST `/api/customer/trips` accepts optional `scheduledPickupAt` (UTC/ISO timestamp, future within 30 days). Missing/null preserves immediate booking and its existing request hash format.
 - Scheduled trips reuse `PendingDispatch` plus existing `ScheduledPickupAt`; wire status is `scheduled`. Active/detail responses include the selected timestamp. Signed fare is verified and stored once at confirmation, retained when dispatch starts.
 - At pickup time, the schedule worker transitions the same trip to `Searching`, advances its version, and starts a fresh search lifetime. No browser timers and no new booking/quote at activation. A row lock serializes activation/cancellation and duplicate workers.
