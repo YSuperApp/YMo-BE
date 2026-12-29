@@ -94,3 +94,8 @@ examples/
 !/docs/handoffs/customer-trip-history-filters.md
 !/docs/specs/customer-scheduled-bookings.md
 !/docs/handoffs/customer-scheduled-bookings.md
+# Office registration feature verification and handoff.
+!/tests/YMo.Driver.Tests/AdminDriverOfficeTests.cs
+!/tests/YMo.Driver.Tests/AdminDriverOfficeHttpTests.cs
+!/docs/specs/admin-driver-office-registration.md
+!/docs/handoffs/admin-driver-office-registration.md

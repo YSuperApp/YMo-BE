@@ -4,12 +4,13 @@ namespace YMo_BE.Helpers;
 public static class AdminPermissionCodes
 {
     public const string DriversView = "drivers.view";
+    public const string DriversOfficeRegister = "drivers.office.register";
     public const string DriverDocumentsReview = "drivers.documents.review";
     public const string DriverVehiclesReview = "drivers.vehicles.review";
     public const string DriversReview = "drivers.review";
     public const string DriverNotificationsSend = "drivers.notifications.send";
 
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] {
-        DriversView, DriverDocumentsReview, DriverVehiclesReview, DriversReview, DriverNotificationsSend
+        DriversView, DriversOfficeRegister, DriverDocumentsReview, DriverVehiclesReview, DriversReview, DriverNotificationsSend
     });
 }

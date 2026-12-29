@@ -1,0 +1,10 @@
+# Driver office registration
+
+- New `AdminDriversController`, office service/mapper and explicit DTOs reuse driver accounts, profiles, vehicle, JSONB papers/contract, wallet and preferences. Existing eligibility policy stays authoritative. Prepared contract text is `ContractData.Content`.
+- Management permission `drivers.view` and creation permission `drivers.office.register` are independent. Office creation does not issue driver tokens, start sessions or set online. Standard face/session checks remain.
+- Draft queue and create/save/upload/activation are registration-only; general list/record are management-only. Files require a DB admin session and owned private keys; creator-only users cannot read non-office files. Existing review endpoints retain their separate document/vehicle/driver permissions.
+- Activation validates originals/signed-contract confirmation, complete valid papers, actual stored file existence and contract content. Approval plus Active and actor audit are atomic. Repeat activation does not duplicate its audit. Active records are read-only in registration.
+- Apply migration `20261229090000_AddDriverOfficeRegistrationPermission` before permission grants or a fresh admin seed. Reviewed idempotent SQL: `scripts/admin-driver-office-registration.sql`. Existing employee roles are not automatically changed. Downgrade requires removing this permission from roles first. No live migration was run.
+- Verified 16 targeted PostgreSQL/HTTP tests covering office creation, draft rollback, cars/inspection, real driver login, file ownership/upload/read, independent staff permissions, CORS, legacy-token rejection and existing admin auth/overview. Fixture DBs were created/migrated/dropped locally.
+- Test command: `dotnet test tests/YMo.Driver.Tests/YMo.Driver.Tests.csproj --filter "FullyQualifiedName~AdminDriverOffice|FullyQualifiedName~AdminAuth|FullyQualifiedName~AdminOverview"`.
+- Contract template is editable with blank business terms; staff must complete company details/terms before printing/signing and upload the signed copy. No company identity or commercial terms were invented.
