@@ -106,6 +106,17 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
         await using var read=postgres.Context();var profile=await read.DriverProfiles.FindAsync(driver.Profile.Id);var stored=await read.DriverSessions.FindAsync(session.SessionId);
         Assert.Equal(DriverStatus.Locked,profile!.Status);Assert.False(profile.IsOnline);Assert.Equal(SessionStatus.Closing,stored!.Status);Assert.Null(stored.EndedAt);
     }
+    [Fact] public async Task ManagementAreaFiltersAndTableMetadataReflectSavedRecords()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var service=Service(db);var email=Guid.NewGuid().ToString("N")+"@example.test";
+        var draft=await service.CreateAsync(actor,new(){Username=email,Password="Synthetic-driver-only!",FullName="Office Driver"},default);
+        var id=draft.Onboarding.Profile.Id;var input=Complete(id);input.Profile.OperatingArea="Area-"+Guid.NewGuid().ToString("N");
+        await service.SaveAsync(actor,id,input,default);await service.ActivateAsync(actor,id,new(true,true),default);
+        var result=await service.ListAsync(email,null,null,1,10,default,operatingArea:input.Profile.OperatingArea);
+        var row=Assert.Single(result.Items);Assert.Equal(10,result.PageSize);Assert.Equal(input.Profile.AvatarUrl,row.AvatarUrl);Assert.Equal(2,row.SeatCount);Assert.Equal(Clock.Now,row.JoinedAt);
+        Assert.Empty((await service.ListAsync(email,null,null,1,10,default,operatingArea:"Other-fixture-area")).Items);
+        Assert.Contains(input.Profile.OperatingArea,await service.OperatingAreasAsync(default));
+    }
     private static AdminOfficeDriverInput Complete(Guid id)
     {
         var key=$"drivers/{id:D}/uploads/paper.png";

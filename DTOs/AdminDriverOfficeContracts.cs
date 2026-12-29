@@ -21,7 +21,8 @@ public sealed class AdminOfficeDriverInput
 }
 public sealed record AdminActivateOfficeDriverInput(bool OriginalsChecked,bool SignedContractChecked);
 public sealed record AdminDriverListItem(Guid Id,string Username,string? FullName,DriverStatus Status,bool IsOnline,
-    string? OperatingArea,VehicleType? VehicleType,string? LicensePlate,DateTimeOffset? LastLoginAt);
+    string? OperatingArea,VehicleType? VehicleType,string? LicensePlate,DateTimeOffset? LastLoginAt,
+    string? AvatarUrl=null,int? SeatCount=null,DateTimeOffset? JoinedAt=null);
 public sealed record AdminDriverListPage(IReadOnlyList<AdminDriverListItem> Items,int Page,int PageSize,int TotalCount);
 public sealed record AdminDriverOfficeDetail(string Username,DriverOnboardingResponse Onboarding,bool OfficeRegistration,
     bool Editable,string ContractVersion,IReadOnlyList<BusinessIssue> Issues);

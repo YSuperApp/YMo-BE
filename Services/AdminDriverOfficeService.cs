@@ -16,20 +16,31 @@ namespace YMo_BE.Services;
 public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepository drivers,DriverEligibilityPolicy eligibility,
     IDriverFileStorage files,IOptions<DriverSessionOptions> options,TimeProvider clock)
 {
-    public async Task<AdminDriverListPage> ListAsync(string? search,DriverStatus? status,VehicleType? vehicleType,int page,int pageSize,CancellationToken ct,bool officeDraftsOnly=false)
+    public async Task<AdminDriverListPage> ListAsync(string? search,DriverStatus? status,VehicleType? vehicleType,int page,int pageSize,CancellationToken ct,bool officeDraftsOnly=false,string? operatingArea=null)
     {
-        if(page is <1 or >10000||pageSize is <1 or >50||search?.Length>150||status.HasValue&&!Enum.IsDefined(status.Value)||vehicleType.HasValue&&!Enum.IsDefined(vehicleType.Value))throw Invalid("Bộ lọc tài xế không hợp lệ.");
+        if(page is <1 or >10000||pageSize is <1 or >50||search?.Length>150||operatingArea?.Length>255||status.HasValue&&!Enum.IsDefined(status.Value)||vehicleType.HasValue&&!Enum.IsDefined(vehicleType.Value))throw Invalid("Bộ lọc tài xế không hợp lệ.");
         var query=db.DriverProfiles.AsNoTracking();var term=search?.Trim().ToLowerInvariant();
         if(officeDraftsOnly)query=query.Where(p=>(p.Status==DriverStatus.Draft||p.Status==DriverStatus.Pending||p.Status==DriverStatus.RequiresUpdate||p.Status==DriverStatus.Rejected)&&db.AdminAuditLogs.Any(a=>a.EntityType=="DriverProfile"&&a.EntityId==p.Id.ToString()&&a.Action=="driver.office.create"));
         else query=query.Where(p=>p.Status==DriverStatus.Active||p.Status==DriverStatus.Suspended||p.Status==DriverStatus.Locked);
         if(!string.IsNullOrEmpty(term))query=query.Where(p=>p.Account.Username.Contains(term)||p.FullName!=null&&p.FullName.ToLower().Contains(term)||p.Vehicle!=null&&p.Vehicle.LicensePlate!=null&&p.Vehicle.LicensePlate.ToLower().Contains(term));
         if(status.HasValue)query=query.Where(p=>p.Status==status);
         if(vehicleType.HasValue)query=query.Where(p=>p.Vehicle!=null&&p.Vehicle.VehicleType==vehicleType);
+        var area=operatingArea?.Trim();if(!string.IsNullOrEmpty(area))query=query.Where(p=>p.OperatingArea==area);
         var count=await query.CountAsync(ct);
         var items=await query.OrderBy(p=>p.Account.Username).ThenBy(p=>p.Id).Skip((page-1)*pageSize).Take(pageSize)
-            .Select(p=>new AdminDriverListItem(p.Id,p.Account.Username,p.FullName,p.Status,p.IsOnline,p.OperatingArea,p.Vehicle==null?null:p.Vehicle.VehicleType,p.Vehicle==null?null:p.Vehicle.LicensePlate,p.Account.LastLoginAt)).ToListAsync(ct);
+            .Select(p=>new AdminDriverListItem(p.Id,p.Account.Username,p.FullName,p.Status,p.IsOnline,p.OperatingArea,p.Vehicle==null?null:p.Vehicle.VehicleType,p.Vehicle==null?null:p.Vehicle.LicensePlate,p.Account.LastLoginAt,
+                p.AvatarUrl,p.Vehicle==null?null:p.Vehicle.SeatCount,null)).ToListAsync(ct);
+        if(items.Count>0){
+            var ids=items.Select(item=>item.Id.ToString()).ToArray();
+            var joined=await db.AdminAuditLogs.AsNoTracking().Where(a=>a.EntityType=="DriverProfile"&&a.Action=="driver.office.activate"&&ids.Contains(a.EntityId!))
+                .GroupBy(a=>a.EntityId!).Select(group=>new{Id=group.Key,At=group.Min(a=>a.CreatedAt)}).ToDictionaryAsync(item=>item.Id,item=>item.At,ct);
+            items=items.Select(item=>item with{JoinedAt=joined.TryGetValue(item.Id.ToString(),out var at)?at:null}).ToList();
+        }
         return new(items,page,pageSize,count);
     }
+    public async Task<IReadOnlyList<string>> OperatingAreasAsync(CancellationToken ct)=>await db.DriverProfiles.AsNoTracking()
+        .Where(p=>(p.Status==DriverStatus.Active||p.Status==DriverStatus.Suspended||p.Status==DriverStatus.Locked)&&p.OperatingArea!=null&&p.OperatingArea!="")
+        .Select(p=>p.OperatingArea!).Distinct().OrderBy(area=>area).Take(200).ToListAsync(ct);
     public async Task<AdminDriverOfficeDetail> DetailAsync(Guid id,CancellationToken ct)
     {
         var d=await drivers.ReadAsync(id,ct)??throw Missing();

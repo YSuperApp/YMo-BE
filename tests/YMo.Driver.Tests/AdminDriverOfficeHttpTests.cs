@@ -42,6 +42,8 @@ public sealed class AdminDriverOfficeHttpTests
             var create=new{username="office-new@example.test",password,fullName="Office HTTP Driver"};
             Assert.Equal(HttpStatusCode.Forbidden,(await viewer.PostAsJsonAsync("api/admin/drivers",create)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden,(await creator.GetAsync("api/admin/drivers")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await creator.GetAsync("api/admin/drivers/operating-areas")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync("api/admin/drivers/operating-areas")).StatusCode);
             var response=await creator.PostAsJsonAsync("api/admin/drivers",create);Assert.Equal(HttpStatusCode.Created,response.StatusCode);
             var draft=(await response.Content.ReadFromJsonAsync<AdminDriverOfficeDetail>())!;var id=draft.Onboarding.Profile.Id;
             Assert.Equal(HttpStatusCode.OK,(await creator.GetAsync($"api/admin/drivers/{id}/office")).StatusCode);
