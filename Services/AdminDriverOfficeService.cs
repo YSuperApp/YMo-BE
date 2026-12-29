@@ -29,17 +29,26 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
         var count=await query.CountAsync(ct);
         var items=await query.OrderBy(p=>p.Account.Username).ThenBy(p=>p.Id).Skip((page-1)*pageSize).Take(pageSize)
             .Select(p=>new AdminDriverListItem(p.Id,p.Account.Username,p.FullName,p.Status,p.IsOnline,p.OperatingArea,p.Vehicle==null?null:p.Vehicle.VehicleType,p.Vehicle==null?null:p.Vehicle.LicensePlate,p.Account.LastLoginAt,
-                p.AvatarUrl,p.Vehicle==null?null:p.Vehicle.SeatCount,null)).ToListAsync(ct);
+                p.AvatarUrl,p.Vehicle==null?null:p.Vehicle.SeatCount,null,null)).ToListAsync(ct);
         if(items.Count>0){
             var ids=items.Select(item=>item.Id.ToString()).ToArray();
             var joined=await db.AdminAuditLogs.AsNoTracking().Where(a=>a.EntityType=="DriverProfile"&&a.Action=="driver.office.activate"&&ids.Contains(a.EntityId!))
                 .GroupBy(a=>a.EntityId!).Select(group=>new{Id=group.Key,At=group.Min(a=>a.CreatedAt)}).ToDictionaryAsync(item=>item.Id,item=>item.At,ct);
             items=items.Select(item=>item with{JoinedAt=joined.TryGetValue(item.Id.ToString(),out var at)?at:null}).ToList();
+            if(officeDraftsOnly){
+                var updated=await db.AdminAuditLogs.AsNoTracking().Where(a=>a.EntityType=="DriverProfile"&&ids.Contains(a.EntityId!)&&(a.Action=="driver.office.create"||a.Action=="driver.office.save"))
+                    .GroupBy(a=>a.EntityId!).Select(group=>new{Id=group.Key,At=group.Max(a=>a.CreatedAt)}).ToDictionaryAsync(item=>item.Id,item=>item.At,ct);
+                items=items.Select(item=>item with{UpdatedAt=updated.TryGetValue(item.Id.ToString(),out var at)?at:null}).ToList();
+            }
         }
         return new(items,page,pageSize,count);
     }
     public async Task<IReadOnlyList<string>> OperatingAreasAsync(CancellationToken ct)=>await db.DriverProfiles.AsNoTracking()
         .Where(p=>(p.Status==DriverStatus.Active||p.Status==DriverStatus.Suspended||p.Status==DriverStatus.Locked)&&p.OperatingArea!=null&&p.OperatingArea!="")
+        .Select(p=>p.OperatingArea!).Distinct().OrderBy(area=>area).Take(200).ToListAsync(ct);
+    public async Task<IReadOnlyList<string>> DraftOperatingAreasAsync(CancellationToken ct)=>await db.DriverProfiles.AsNoTracking()
+        .Where(p=>p.OperatingArea!=null&&p.OperatingArea!=""&&(p.Status==DriverStatus.Draft||p.Status==DriverStatus.Pending||p.Status==DriverStatus.RequiresUpdate||p.Status==DriverStatus.Rejected)
+            &&db.AdminAuditLogs.Any(a=>a.EntityType=="DriverProfile"&&a.EntityId==p.Id.ToString()&&a.Action=="driver.office.create"))
         .Select(p=>p.OperatingArea!).Distinct().OrderBy(area=>area).Take(200).ToListAsync(ct);
     public async Task<AdminDriverOfficeDetail> DetailAsync(Guid id,CancellationToken ct)
     {

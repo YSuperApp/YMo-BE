@@ -64,6 +64,16 @@ public sealed class AdminDriverOfficeHttpTests
             Assert.Equal(HttpStatusCode.Conflict,(await creator.GetAsync($"api/admin/drivers/{existing.Profile.Id}/office")).StatusCode);
             var drafts=(await creator.GetFromJsonAsync<AdminDriverListPage>("api/admin/drivers/office-drafts"))!;
             Assert.Contains(drafts.Items,x=>x.Id==id);Assert.DoesNotContain(drafts.Items,x=>x.Id==existing.Profile.Id);
+            Assert.NotNull(drafts.Items.Single(x=>x.Id==id).UpdatedAt);
+            await using(var db=pg.Context()){var profile=await db.DriverProfiles.SingleAsync(x=>x.Id==id);profile.OperatingArea="OfficeDraftArea";await db.SaveChangesAsync();}
+            var smallDraftPage=(await creator.GetFromJsonAsync<AdminDriverListPage>("api/admin/drivers/office-drafts?pageSize=1"))!;
+            Assert.Equal(1,smallDraftPage.PageSize);Assert.Single(smallDraftPage.Items);
+            Assert.Empty((await creator.GetFromJsonAsync<AdminDriverListPage>("api/admin/drivers/office-drafts?operatingArea=NoSuchFixtureArea"))!.Items);
+            Assert.Equal(HttpStatusCode.BadRequest,(await creator.GetAsync("api/admin/drivers/office-drafts?pageSize=51")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK,(await creator.GetAsync("api/admin/drivers/office-drafts/operating-areas")).StatusCode);
+            Assert.Contains("OfficeDraftArea",(await creator.GetFromJsonAsync<string[]>("api/admin/drivers/office-drafts/operating-areas"))!);
+            Assert.Equal(id,Assert.Single((await creator.GetFromJsonAsync<AdminDriverListPage>("api/admin/drivers/office-drafts?operatingArea=OfficeDraftArea"))!.Items).Id);
+            Assert.Equal(HttpStatusCode.Forbidden,(await viewer.GetAsync("api/admin/drivers/office-drafts/operating-areas")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await viewer.GetAsync("api/admin/drivers?pageSize=1000")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await viewer.GetAsync("api/admin/drivers?status=99")).StatusCode);
             using var body=new MultipartFormDataContent();var file=new ByteArrayContent(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH2QAAAAASUVORK5CYII="));file.Headers.ContentType=new("image/png");body.Add(file,"file","paper.png");
