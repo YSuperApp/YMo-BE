@@ -20,7 +20,8 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
     {
         if(page is <1 or >10000||pageSize is <1 or >50||search?.Length>150||status.HasValue&&!Enum.IsDefined(status.Value)||vehicleType.HasValue&&!Enum.IsDefined(vehicleType.Value))throw Invalid("Bộ lọc tài xế không hợp lệ.");
         var query=db.DriverProfiles.AsNoTracking();var term=search?.Trim().ToLowerInvariant();
-        if(officeDraftsOnly)query=query.Where(p=>(p.Status==DriverStatus.Draft||p.Status==DriverStatus.RequiresUpdate||p.Status==DriverStatus.Rejected)&&db.AdminAuditLogs.Any(a=>a.EntityType=="DriverProfile"&&a.EntityId==p.Id.ToString()&&a.Action=="driver.office.create"));
+        if(officeDraftsOnly)query=query.Where(p=>(p.Status==DriverStatus.Draft||p.Status==DriverStatus.Pending||p.Status==DriverStatus.RequiresUpdate||p.Status==DriverStatus.Rejected)&&db.AdminAuditLogs.Any(a=>a.EntityType=="DriverProfile"&&a.EntityId==p.Id.ToString()&&a.Action=="driver.office.create"));
+        else query=query.Where(p=>p.Status==DriverStatus.Active||p.Status==DriverStatus.Suspended||p.Status==DriverStatus.Locked);
         if(!string.IsNullOrEmpty(term))query=query.Where(p=>p.Account.Username.Contains(term)||p.FullName!=null&&p.FullName.ToLower().Contains(term)||p.Vehicle!=null&&p.Vehicle.LicensePlate!=null&&p.Vehicle.LicensePlate.ToLower().Contains(term));
         if(status.HasValue)query=query.Where(p=>p.Status==status);
         if(vehicleType.HasValue)query=query.Where(p=>p.Vehicle!=null&&p.Vehicle.VehicleType==vehicleType);
@@ -87,7 +88,7 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
     public async Task<AdminDriverOfficeDetail> OfficeDetailAsync(Guid id,CancellationToken ct){await RequireOffice(id,ct);return await DetailAsync(id,ct);}
     private Task<bool> IsOffice(Guid id,CancellationToken ct)=>db.AdminAuditLogs.AnyAsync(a=>a.EntityType=="DriverProfile"&&a.EntityId==id.ToString()&&a.Action=="driver.office.create",ct);
     private async Task RequireOffice(Guid id,CancellationToken ct){if(!await IsOffice(id,ct))throw new BusinessException("OFFICE_REGISTRATION_REQUIRED","Hồ sơ này không được tạo qua đăng ký trực tiếp tại trụ sở.",409);}
-    private static bool Editable(DriverAggregate d)=>d.OpenSession==null&&d.Profile.Status is DriverStatus.Draft or DriverStatus.RequiresUpdate or DriverStatus.Rejected;
+    private static bool Editable(DriverAggregate d)=>d.OpenSession==null&&d.Profile.Status is DriverStatus.Draft or DriverStatus.Pending or DriverStatus.RequiresUpdate or DriverStatus.Rejected;
     private void Audit(Guid actor,Guid driver,string action,DriverStatus status)=>db.AdminAuditLogs.Add(new(){AdminAccountId=actor,Action=action,EntityType="DriverProfile",EntityId=driver.ToString(),NewData=JsonSerializer.SerializeToElement(new{status=(int)status}),CreatedAt=clock.GetUtcNow()});
     private static void RequireNoIssues(IReadOnlyList<BusinessIssue> issues){if(issues.Count>0)throw new BusinessException(issues[0].Code,issues[0].Message,409);}
     private static BusinessException Invalid(string message)=>new("OFFICE_DRIVER_INPUT_INVALID",message,400);

@@ -1172,7 +1172,7 @@ namespace YMo_BE.Migrations
 
                             t.HasCheckConstraint("CK_DriverProfiles_Rating", "\"AverageRating\" BETWEEN 0 AND 5 AND \"RatingCount\" >= 0");
 
-                            t.HasCheckConstraint("CK_DriverProfiles_Status", "\"Status\" BETWEEN 0 AND 5 AND (NOT \"IsOnline\" OR \"Status\" = 3)");
+                            t.HasCheckConstraint("CK_DriverProfiles_Status", "\"Status\" BETWEEN 0 AND 6 AND (NOT \"IsOnline\" OR \"Status\" = 3)");
                         });
                 });
 

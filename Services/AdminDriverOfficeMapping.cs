@@ -16,6 +16,7 @@ public sealed partial class AdminDriverOfficeService
         PrivateDocumentReferences.ValidateOptional(id,p.AvatarUrl,personal.IdentityCard?.FrontImageUrl,personal.IdentityCard?.BackImageUrl,personal.DrivingLicense?.FrontImageUrl,personal.DrivingLicense?.BackImageUrl,
             personal.Contract?.FileUrl,vehicleDocs.VehicleRegistration?.FrontImageUrl,vehicleDocs.VehicleRegistration?.BackImageUrl,vehicleDocs.VehicleInspection?.DocumentUrl);
         if(input.ContractContent?.Length>30000)throw Invalid("Nội dung hợp đồng tối đa 30.000 ký tự.");
+        d.Profile.Status=DriverStatus.Draft;
         d.Profile.FullName=p.FullName?.Trim();d.Profile.AvatarUrl=p.AvatarUrl;d.Profile.DateOfBirth=p.DateOfBirth;d.Profile.Gender=p.Gender;d.Profile.OperatingArea=p.OperatingArea?.Trim();
         var v=d.Vehicle??new DriverVehicle{DriverId=id,CreatedAt=now};var vi=input.Vehicle;
         v.VehicleType=vi.VehicleType;v.Brand=vi.Brand?.Trim();v.Color=vi.Color?.Trim();v.LicensePlate=vi.LicensePlate?.Trim();v.SeatCount=vi.SeatCount;v.Status=VehicleStatus.Draft;v.UpdatedAt=now;

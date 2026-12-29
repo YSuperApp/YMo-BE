@@ -1,6 +1,8 @@
 # Admin driver management and office registration
 
 ## Accepted workflow
+
+Account status revision: incomplete office registrations are shown as drafts in intake; management lists only Active (3), Suspended (5, label Đình chỉ) and new Locked (6, label Bị khóa). Preserve numeric legacy onboarding statuses for existing clients but do not expose them as account states. Locked accounts cannot log in or start driving; suspension still permits login for account access but stops driving. Account review keeps existing permissions, eligibility and session fencing. Implement/test BE status+constraint/list rules, then Admin filter/badges/actions. Migrate only isolated test databases; no automatic live migration or commit.
 Staff register drivers arriving at an office: create login/account and draft profile, enter personal/vehicle papers, prepare an editable contract for printing, attach the signed copy, confirm checked originals and activate immediately. Reuse the driver app's account, wallet, preferences, documents and eligibility rules. Activation leaves the driver offline and does not create an app session or bypass face verification.
 
 ## API and permissions

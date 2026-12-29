@@ -27,7 +27,8 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
         Assert.True(await db.DriverWallets.AnyAsync(x=>x.DriverId==id));Assert.True(await db.DriverTripPreferences.AnyAsync(x=>x.DriverId==id));Assert.False(await db.DriverSessions.AnyAsync(x=>x.DriverId==id));
         Assert.True(await db.AdminAuditLogs.AnyAsync(x=>x.AdminAccountId==actor&&x.EntityId==id.ToString()&&x.Action=="driver.office.create"));
         Assert.Equal(409,(await Assert.ThrowsAsync<BusinessException>(()=>service.CreateAsync(actor,new(){Username=email,Password="Synthetic-driver-only!",FullName="Duplicate"},default))).StatusCode);
-        Assert.Contains((await service.ListAsync(email,null,null,1,20,default)).Items,x=>x.Id==id);
+        Assert.Contains((await service.ListAsync(email,null,null,1,20,default,true)).Items,x=>x.Id==id);
+        Assert.DoesNotContain((await service.ListAsync(email,null,null,1,20,default)).Items,x=>x.Id==id);
     }
     [Fact] public async Task ActivationRequiresCompleteFilesAndSignedOriginalsAndLeavesFailedDraftUnchanged()
     {
@@ -77,6 +78,33 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
         await service.SaveAsync(actor,id,input,default);
         Assert.Equal(DriverStatus.Active,(await service.ActivateAsync(actor,id,new(true,true),default)).Onboarding.Profile.Status);
         Assert.DoesNotContain((await service.ListAsync(null,null,null,1,20,default,true)).Items,x=>x.Id==id||x.Id==existing.Profile.Id);
+    }
+    [Fact] public async Task LockedAccountIsDistinctFromSuspensionBlocksLoginAndCanBeRestoredAfterReview()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var service=Service(db);
+        var draft=await service.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);
+        var id=draft.Onboarding.Profile.Id;await service.SaveAsync(actor,id,Complete(id),default);await service.ActivateAsync(actor,id,new(true,true),default);
+        var harness=new SessionHarness(postgres);var profiles=harness.Profiles(db);
+        var locked=await profiles.ReviewDriverAsync(id,new((DriverStatus)6),default);
+        Assert.Equal(6,(int)locked.Status);Assert.False(locked.IsOnline);
+        Assert.Contains((await service.ListAsync(draft.Username,(DriverStatus)6,null,1,20,default)).Items,x=>x.Id==id);
+        var auth=new DriverAuthService(db,Clock,Options.Create(new DriverJwtOptions{SigningKey=new string('x',64)}));
+        var error=await Assert.ThrowsAsync<BusinessException>(()=>auth.LoginAsync(new(){Username=draft.Username,Password="Synthetic-driver-only!"},null,default));
+        Assert.Equal("DRIVER_ACCOUNT_LOCKED",error.Code);
+        await Assert.ThrowsAsync<BusinessException>(()=>profiles.ReviewDocumentAsync(id,new(DriverDocumentKind.IdentityCard,DocumentStatus.RequiresUpdate,"Fixture review"),default));
+        await Assert.ThrowsAsync<BusinessException>(()=>profiles.ReviewVehicleAsync(id,new(VehicleStatus.RequiresUpdate),default));
+        Assert.Equal(6,(int)(await service.DetailAsync(id,default)).Onboarding.Profile.Status);
+        await profiles.ReviewDriverAsync(id,new(DriverStatus.Suspended),default);
+        Assert.Equal(DriverStatus.Suspended,(await auth.LoginAsync(new(){Username=draft.Username,Password="Synthetic-driver-only!"},null,default)).Status);
+        await profiles.ReviewDriverAsync(id,new(DriverStatus.Active),default);
+        Assert.Equal(DriverStatus.Active,(await auth.LoginAsync(new(){Username=draft.Username,Password="Synthetic-driver-only!"},null,default)).Status);
+    }
+    [Fact] public async Task LockingDriverFencesAnOpenSessionWithoutCancellingAnOngoingTrip()
+    {
+        var driver=await postgres.SeedAsync();var harness=new SessionHarness(postgres);var session=await harness.Start(driver);harness.Trips.InProgress=true;
+        await using(var db=postgres.Context())await harness.Profiles(db).ReviewDriverAsync(driver.Profile.Id,new(DriverStatus.Locked),default);
+        await using var read=postgres.Context();var profile=await read.DriverProfiles.FindAsync(driver.Profile.Id);var stored=await read.DriverSessions.FindAsync(session.SessionId);
+        Assert.Equal(DriverStatus.Locked,profile!.Status);Assert.False(profile.IsOnline);Assert.Equal(SessionStatus.Closing,stored!.Status);Assert.Null(stored.EndedAt);
     }
     private static AdminOfficeDriverInput Complete(Guid id)
     {

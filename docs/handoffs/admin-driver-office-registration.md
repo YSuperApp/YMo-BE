@@ -1,5 +1,12 @@
 # Driver office registration
 
+## Account states revision
+
+- Management lists only Active=3 (Đang hoạt động), Suspended=5 (Đình chỉ), Locked=6 (Bị khóa). Intake shows all incomplete office registrations as Bản nháp; saving one normalizes its legacy onboarding status to Draft. Existing enum values 0–5 stay compatible.
+- Apply `20261229090100_AddLockedDriverStatus` or `scripts/driver-account-status.sql` after the previous office-registration migration before using lock actions. No live migration was applied. Downgrade requires resolving Locked profiles first, because the old constraint cannot represent status 6.
+- Locking fences sessions through existing suspension logic, blocks login after password verification and prevents document/vehicle reviewers from clearing the account lock. Suspension still permits account login; eligibility prevents driving. A driver with an ongoing trip remains in the existing Closing session flow.
+- Verified 14 PostgreSQL/HTTP/profile tests, including distinct lock/suspension filters, lock/unlock login, review-permission isolation, ongoing-trip session fencing, draft separation and existing office activation/profile tests.
+
 - New `AdminDriversController`, office service/mapper and explicit DTOs reuse driver accounts, profiles, vehicle, JSONB papers/contract, wallet and preferences. Existing eligibility policy stays authoritative. Prepared contract text is `ContractData.Content`.
 - Management permission `drivers.view` and creation permission `drivers.office.register` are independent. Office creation does not issue driver tokens, start sessions or set online. Standard face/session checks remain.
 - Draft queue and create/save/upload/activation are registration-only; general list/record are management-only. Files require a DB admin session and owned private keys; creator-only users cannot read non-office files. Existing review endpoints retain their separate document/vehicle/driver permissions.

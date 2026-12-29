@@ -106,6 +106,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
     public async Task<DriverDocumentsResponse> ReviewDocumentAsync(Guid driverId, ReviewDocumentRequest input, CancellationToken ct)
     {
         var result = await repository.WithDriverLockAsync(driverId, d => {
+            if(d.Profile.Status==DriverStatus.Locked)throw new BusinessException("DRIVER_ACCOUNT_LOCKED","Cần mở khóa tài khoản trước khi xét duyệt lại giấy tờ.",409);
             if (input.Status is not (DocumentStatus.Approved or DocumentStatus.Rejected or DocumentStatus.RequiresUpdate))
                 throw new BusinessException("REVIEW_STATUS_INVALID", "Trạng thái xét duyệt không hợp lệ.", 400);
             if (input.Status != DocumentStatus.Approved && string.IsNullOrWhiteSpace(input.RejectionReason))
@@ -139,6 +140,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
     public async Task<DriverVehicleResponse> ReviewVehicleAsync(Guid driverId, ReviewVehicleRequest input, CancellationToken ct)
     {
         var result = await repository.WithDriverLockAsync(driverId, d => {
+            if(d.Profile.Status==DriverStatus.Locked)throw new BusinessException("DRIVER_ACCOUNT_LOCKED","Cần mở khóa tài khoản trước khi xét duyệt lại phương tiện.",409);
             var vehicle = d.Vehicle ?? throw new BusinessException("VEHICLE_NOT_FOUND", "Không tìm thấy phương tiện.", 404);
             if (input.Status is not (VehicleStatus.Approved or VehicleStatus.RequiresUpdate or VehicleStatus.Rejected or VehicleStatus.Suspended))
                 throw new BusinessException("REVIEW_STATUS_INVALID", "Trạng thái xét duyệt không hợp lệ.", 400);
@@ -161,7 +163,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
     public async Task<DriverProfileResponse> ReviewDriverAsync(Guid driverId, ReviewDriverRequest input, CancellationToken ct)
     {
         var result = await repository.WithDriverLockAsync(driverId, d => {
-            if (input.Status is not (DriverStatus.Active or DriverStatus.RequiresUpdate or DriverStatus.Rejected or DriverStatus.Suspended))
+            if (input.Status is not (DriverStatus.Active or DriverStatus.RequiresUpdate or DriverStatus.Rejected or DriverStatus.Suspended or DriverStatus.Locked))
                 throw new BusinessException("REVIEW_STATUS_INVALID", "Trạng thái xét duyệt không hợp lệ.", 400);
             if (input.Status == DriverStatus.Active)
             {
