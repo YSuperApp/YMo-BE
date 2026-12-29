@@ -445,6 +445,30 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         await notifications.RevokeAsync(owner,transferred,default);Assert.True((await db.CustomerPushDevices.SingleAsync(x=>x.Id==transferred)).Active);
     }
 
+    [Fact] public async Task CustomerNotificationReadAllCoversOlderPagesAndPreservesOtherOwnersAndReadTimes()
+    {
+        var h=new DispatchTestHarness(postgres);var clock=h.Sessions.Clock;
+        var owner=new CustomerIdentity("read-all",Guid.NewGuid().ToString("N"));
+        var other=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var otherIssuer=new CustomerIdentity("other-issuer",owner.Subject);
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var trip=await Service(db,h,tokens,null).CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=clock.Now.AddHours(1)},default);
+        var rows=Enumerable.Range(0,55).Select(i=>new CustomerNotification{TripId=trip.Id,CustomerIssuer=owner.Issuer,CustomerSubject=owner.Subject,Kind="fixture-"+i,Title="Notice",Body="Body",CreatedAt=clock.Now.AddMinutes(-i),ExpiresAt=clock.Now.AddDays(1)}).ToArray();
+        var oldRead=clock.Now.AddMinutes(-10);rows[0].ReadAt=oldRead;
+        var foreign=new CustomerNotification{TripId=trip.Id,CustomerIssuer=other.Issuer,CustomerSubject=other.Subject,Kind="foreign",Title="Notice",Body="Body",CreatedAt=clock.Now,ExpiresAt=clock.Now.AddDays(1)};
+        var issuerRow=new CustomerNotification{TripId=trip.Id,CustomerIssuer=otherIssuer.Issuer,CustomerSubject=otherIssuer.Subject,Kind="foreign-issuer",Title="Notice",Body="Body",CreatedAt=clock.Now,ExpiresAt=clock.Now.AddDays(1)};
+        db.CustomerNotifications.AddRange(rows);db.CustomerNotifications.AddRange(foreign,issuerRow);await db.SaveChangesAsync();
+        var service=new CustomerNotificationService(db,clock);Assert.Equal(50,(await service.ListAsync(owner,default)).Items.Count);
+        await service.ReadAllAsync(owner,default);
+        Assert.Equal(0,(await service.ListAsync(owner,default)).UnreadCount);
+        var saved=await db.CustomerNotifications.AsNoTracking().Where(n=>n.CustomerIssuer==owner.Issuer&&n.CustomerSubject==owner.Subject).ToListAsync();
+        Assert.Equal(55,saved.Count);Assert.Equal(oldRead,saved.Single(n=>n.Id==rows[0].Id).ReadAt);Assert.All(saved.Where(n=>n.Id!=rows[0].Id),n=>Assert.Equal(clock.Now,n.ReadAt));
+        Assert.Equal(1,(await service.ListAsync(other,default)).UnreadCount);Assert.Equal(1,(await service.ListAsync(otherIssuer,default)).UnreadCount);
+        clock.Now=clock.Now.AddMinutes(1);await service.ReadAllAsync(owner,default);
+        Assert.Equal(saved.Select(n=>n.ReadAt).OrderBy(x=>x), (await db.CustomerNotifications.AsNoTracking().Where(n=>n.CustomerIssuer==owner.Issuer&&n.CustomerSubject==owner.Subject).Select(n=>n.ReadAt).ToListAsync()).OrderBy(x=>x));
+    }
+
     [Fact] public async Task CustomerScheduleCancelledQueuedRemindersAreNeverPushedAndShortNoticeSkipsElapsedThresholds()
     {
         var h=new DispatchTestHarness(postgres);var clock=h.Sessions.Clock;

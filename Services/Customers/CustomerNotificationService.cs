@@ -22,6 +22,10 @@ public sealed class CustomerNotificationService(AppDbContext db,TimeProvider clo
         var changed=await Owned(owner).Where(x=>x.Id==id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ReadAt,x=>x.ReadAt??clock.GetUtcNow()),ct);
         if(changed==0)throw new BusinessException("NOTIFICATION_NOT_FOUND","Không tìm thấy thông báo.",404);
     }
+    public Task ReadAllAsync(CustomerIdentity owner,CancellationToken ct) {
+        var now=clock.GetUtcNow();
+        return Owned(owner).Where(x=>x.ReadAt==null).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.ReadAt,(DateTimeOffset?)now),ct);
+    }
     public static void Validate(CustomerPushRegistration input) {
         if(input.Endpoint is null||input.Endpoint.Length>2048)throw Invalid();
         if(input.Kind=="expo") {

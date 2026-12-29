@@ -1,6 +1,7 @@
 # Customer scheduled bookings
 
 ## Behavior
+- POST `/api/customer/notifications/read-all` uses existing customer authorization and updates all owner-scoped unread notifications, including beyond the 50-item inbox page. Returns 204, preserves prior read timestamps, idempotent, no migration. Covered by PostgreSQL test with 55 owner notices and isolated issuer/subject owners.
 - GET `/api/customer/trips/schedules?status=upcoming|cancelled&limit=20&cursor=...` lists owner-only quote-bound scheduled trips. Counts are computed before paging; upcoming sorts by pickup time ascending, cancelled descending. Immediate bookings and completed/unmatched schedules are excluded from these two tabs. No schema change for this endpoint.
 - POST `/api/customer/trips` accepts optional `scheduledPickupAt` (UTC/ISO timestamp, future within 30 days). Missing/null preserves immediate booking and its existing request hash format.
 - Scheduled trips reuse `PendingDispatch` plus existing `ScheduledPickupAt`; wire status is `scheduled`. Active/detail responses include the selected timestamp. Signed fare is verified and stored once at confirmation, retained when dispatch starts.
