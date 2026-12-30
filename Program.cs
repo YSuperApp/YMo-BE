@@ -57,6 +57,7 @@ builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.GetSection("AdminJwt"));
 builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
 builder.Services.AddScoped<AdminOverviewService>();
+builder.Services.AddScoped<AdminTripsService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();
 builder.Services.AddScoped<AdminDriverDetailsService>();
 builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),

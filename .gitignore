@@ -96,6 +96,9 @@ examples/
 !/docs/handoffs/customer-scheduled-bookings.md
 # Office registration feature verification and handoff.
 !/tests/YMo.Driver.Tests/AdminDriverOfficeTests.cs
+!/tests/YMo.Driver.Tests/AdminTripsTests.cs
+!/docs/specs/admin-trips.md
+!/docs/handoffs/admin-trips.md
 !/tests/YMo.Driver.Tests/DriverProfileTests.cs
 !/tests/YMo.Driver.Tests/AdminDriverOfficeHttpTests.cs
 !/docs/specs/admin-driver-office-registration.md
