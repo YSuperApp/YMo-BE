@@ -99,7 +99,6 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
             if(d.Profile.Status==DriverStatus.Active&&await db.AdminAuditLogs.AnyAsync(a=>a.EntityType=="DriverProfile"&&a.EntityId==id.ToString()&&a.Action=="driver.office.activate",ct))return true;
             if(!Editable(d))throw NotEditable();
             RequireNoIssues(eligibility.ForSubmission(d,clock.GetUtcNow()));
-            if(string.IsNullOrWhiteSpace(d.Documents!.Contract!.Content))throw new BusinessException("OFFICE_CONTRACT_CONTENT_REQUIRED","Cần lưu nội dung hợp đồng đã soạn trước khi kích hoạt.",409);
             foreach(var key in References(d).Where(k=>k!=null).Distinct()){
                 PrivateDocumentReferences.ValidateOptional(id,key);
                 try{var file=await files.OpenReadAsync(id,key!,ct);await file.Stream.DisposeAsync();}

@@ -1,5 +1,11 @@
 # Driver office registration
 
+## Contract upload workflow revision (2026-12-30)
+
+- Registration no longer offers template insertion, content editing, organization drafting fields or printing. Keep contract number/signing date, signed-file upload and signed-original confirmation.
+- Removed the UI and backend activation requirement for drafted ContractData.Content. Other document/signature/version/private-file checks remain. Existing optional content is preserved for compatibility.
+- Tabs now end with Bank (index 3), then Contract (index 4); activation confirmation remains with Contract. Regression tests cover activation with a signed file and null content, and disabled UI states for missing file/confirmation or an in-progress save.
+
 ## Management detail page
 
 - New `AdminDriverDetailsService` and explicit DTOs expose summary, bounded activity/notes and existing completed/cancelled trip history. Routes: `GET /drivers/{id}/summary`, `GET /drivers/{id}/activity?page=1&pageSize=10&notesOnly=true|false`, `GET /drivers/{id}/trips`; all under `/api/admin` with DB session + `drivers.view`.

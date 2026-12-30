@@ -77,8 +77,8 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
     {
         await using var db=postgres.Context();var actor=await Admin(db);var service=Service(db);
         var draft=await service.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);
-        var id=draft.Onboarding.Profile.Id;var input=Complete(id);
-        var saved=await service.SaveAsync(actor,id,input,default);Assert.Equal(input.ContractContent,saved.Onboarding.Documents.Contract!.Content);Assert.Equal(DriverStatus.Draft,saved.Onboarding.Profile.Status);
+        var id=draft.Onboarding.Profile.Id;var input=Complete(id);input.ContractContent=null;
+        var saved=await service.SaveAsync(actor,id,input,default);Assert.Null(saved.Onboarding.Documents.Contract!.Content);Assert.Equal(DriverStatus.Draft,saved.Onboarding.Profile.Status);
         var active=await service.ActivateAsync(actor,id,new(true,true),default);
         Assert.Equal(DriverStatus.Active,active.Onboarding.Profile.Status);Assert.False(active.Onboarding.Profile.IsOnline);Assert.False(active.Editable);
         Assert.Equal(VehicleStatus.Approved,active.Onboarding.Vehicle!.Status);Assert.Equal(DocumentStatus.Approved,active.Onboarding.Documents.IdentityCard!.Status);
