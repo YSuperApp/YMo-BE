@@ -57,6 +57,11 @@ builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.GetSection("AdminJwt"));
 builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
 builder.Services.AddScoped<AdminOverviewService>();
+builder.Services.AddScoped<AdminTripsService>();
+builder.Services.AddScoped<AdminWithdrawalService>();
+builder.Services.AddScoped<AdminWithdrawalProcessingService>();
+builder.Services.AddScoped<DriverConsultationService>();
+builder.Services.AddScoped<PlatformFeeService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();
 builder.Services.AddScoped<AdminDriverDetailsService>();
 builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
@@ -109,6 +114,7 @@ builder.Services.AddScoped<IDriverBankRepository, DriverBankRepository>();
 builder.Services.AddScoped<DriverBankService>();
 builder.Services.AddScoped<IDriverWalletRepository, DriverWalletRepository>();
 builder.Services.AddScoped<DriverWalletService>();
+builder.Services.AddScoped<DriverWithdrawalService>();
 builder.Services.AddOptions<PayOsOptions>().BindConfiguration("PayOs")
     .Validate(o => !o.Enabled || o.IsConfigured(), "Cần cấu hình PayOs ClientId, ApiKey, ChecksumKey và PublicBaseUrl HTTPS.").ValidateOnStart();
 builder.Services.AddHttpClient<IPayOsGateway, PayOsGateway>(http => http.Timeout = TimeSpan.FromSeconds(15))
@@ -171,6 +177,10 @@ builder.Services.AddSignalR(o => { o.EnableDetailedErrors = false; o.MaximumRece
 builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
 builder.Services.AddRateLimiter(o => {
+    o.AddPolicy("driver-withdrawal", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    o.AddPolicy("driver-consultation", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("driver-top-up", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
         new FixedWindowRateLimiterOptions {PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0}));

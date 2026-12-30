@@ -1,5 +1,9 @@
 # Admin driver management and office registration
 
+## Current contract workflow (2026-12-30)
+
+This revision replaces the drafting/printing steps below: Admin enters contract number/signing date and uploads the signed contract PDF/image. Remove template insertion, content editing, organization drafting fields and printing from registration. ContractData.Content remains optional for compatibility; activation requires accepted current-version contract, signing date, stored signed file and originals confirmation, without requiring drafted content. Current tab order: personal profile, vehicle, papers, bank, contract.
+
 ## Accepted workflow
 
 Account status revision: incomplete office registrations are shown as drafts in intake; management lists only Active (3), Suspended (5, label Đình chỉ) and new Locked (6, label Bị khóa). Preserve numeric legacy onboarding statuses for existing clients but do not expose them as account states. Locked accounts cannot log in or start driving; suspension still permits login for account access but stops driving. Account review keeps existing permissions, eligibility and session fencing. Implement/test BE status+constraint/list rules, then Admin filter/badges/actions. Migrate only isolated test databases; no automatic live migration or commit.

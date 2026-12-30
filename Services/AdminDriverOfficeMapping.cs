@@ -11,6 +11,7 @@ public sealed partial class AdminDriverOfficeService
     private void Apply(DriverAggregate d,AdminOfficeDriverInput input)
     {
         var p=input.Profile;var id=d.Profile.Id;var now=clock.GetUtcNow();
+        if(p.PhoneNumber is not null)d.Profile.PhoneNumber=DriverPhoneNumber.Normalize(p.PhoneNumber);
         if(p.DateOfBirth>=DriverTime.LocalDate(now)||p.Gender.HasValue&&!Enum.IsDefined(p.Gender.Value)||!Enum.IsDefined(input.Vehicle.VehicleType)||input.ContractSignedAt>now)throw Invalid("Ngày sinh, ngày ký hoặc loại phương tiện không hợp lệ.");
         var personal=input.PersonalDocuments;var vehicleDocs=input.VehicleDocuments;
         PrivateDocumentReferences.ValidateOptional(id,p.AvatarUrl,personal.IdentityCard?.FrontImageUrl,personal.IdentityCard?.BackImageUrl,personal.DrivingLicense?.FrontImageUrl,personal.DrivingLicense?.BackImageUrl,

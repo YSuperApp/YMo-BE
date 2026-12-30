@@ -50,12 +50,14 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
         .Where(p=>p.OperatingArea!=null&&p.OperatingArea!=""&&(p.Status==DriverStatus.Draft||p.Status==DriverStatus.Pending||p.Status==DriverStatus.RequiresUpdate||p.Status==DriverStatus.Rejected)
             &&db.AdminAuditLogs.Any(a=>a.EntityType=="DriverProfile"&&a.EntityId==p.Id.ToString()&&a.Action=="driver.office.create"))
         .Select(p=>p.OperatingArea!).Distinct().OrderBy(area=>area).Take(200).ToListAsync(ct);
-    public async Task<AdminDriverOfficeDetail> DetailAsync(Guid id,CancellationToken ct)
+    public async Task<AdminDriverOfficeDetail> DetailAsync(Guid id,CancellationToken ct,bool includeBank=false)
     {
         var d=await drivers.ReadAsync(id,ct)??throw Missing();
         var username=await db.DriverAccounts.AsNoTracking().Where(a=>a.Id==d.Profile.AccountId).Select(a=>a.Username).SingleAsync(ct);
         var office=await IsOffice(id,ct);
-        return new(username,Map(d),office,office&&Editable(d),options.Value.ContractVersion,eligibility.ForSubmission(d,clock.GetUtcNow()));
+        var bank=includeBank&&office?await db.DriverBanks.AsNoTracking().SingleOrDefaultAsync(b=>b.DriverId==id,ct):null;
+        return new(username,Map(d),office,office&&Editable(d),options.Value.ContractVersion,eligibility.ForSubmission(d,clock.GetUtcNow()),
+            bank==null?null:new(bank.Id,bank.BankCode,bank.BankName,bank.AccountNumber,bank.AccountHolderName,bank.CreatedAt,bank.UpdatedAt));
     }
     public async Task<AdminDriverOfficeDetail> CreateAsync(Guid actor,AdminCreateDriverInput input,CancellationToken ct)
     {
@@ -72,13 +74,22 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
     public async Task<AdminDriverOfficeDetail> SaveAsync(Guid actor,Guid id,AdminOfficeDriverInput input,CancellationToken ct)
     {
         await RequireOffice(id,ct);
-        await drivers.WithDriverLockAsync(id,d=>{
+        await drivers.WithDriverLockAsync(id,async d=>{
             if(!Editable(d))throw NotEditable();
+            if(input.Bank is{} bank){
+                var code=bank.BankCode?.Trim();var number=bank.AccountNumber?.Trim();var holder=bank.AccountHolderName?.Trim();
+                var selected=DriverBankCatalog.Banks.SingleOrDefault(b=>b.Code==code);
+                if(selected==null||string.IsNullOrEmpty(number)||number.Length>50||number.Any(c=>c is <'0' or >'9')||string.IsNullOrEmpty(holder)||holder.Length>150||holder.Any(char.IsControl))
+                    throw Invalid("Chọn ngân hàng, nhập số tài khoản hợp lệ (tối đa 50 chữ số) và tên chủ tài khoản (tối đa 150 ký tự).");
+                var record=await db.DriverBanks.SingleOrDefaultAsync(b=>b.DriverId==id,ct);
+                if(record==null){record=new DriverBank{DriverId=id,CreatedAt=clock.GetUtcNow()};db.DriverBanks.Add(record);}
+                record.BankCode=selected.Code;record.BankName=selected.Name;record.AccountNumber=number;record.AccountHolderName=holder;record.UpdatedAt=clock.GetUtcNow();
+            }
             Apply(d,input);
             Audit(actor,id,"driver.office.save",d.Profile.Status);
-            return Task.FromResult(true);
+            return true;
         },ct);
-        return await DetailAsync(id,ct);
+        return await DetailAsync(id,ct,includeBank:true);
     }
     public async Task<AdminDriverOfficeDetail> ActivateAsync(Guid actor,Guid id,AdminActivateOfficeDriverInput input,CancellationToken ct)
     {
@@ -88,7 +99,6 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
             if(d.Profile.Status==DriverStatus.Active&&await db.AdminAuditLogs.AnyAsync(a=>a.EntityType=="DriverProfile"&&a.EntityId==id.ToString()&&a.Action=="driver.office.activate",ct))return true;
             if(!Editable(d))throw NotEditable();
             RequireNoIssues(eligibility.ForSubmission(d,clock.GetUtcNow()));
-            if(string.IsNullOrWhiteSpace(d.Documents!.Contract!.Content))throw new BusinessException("OFFICE_CONTRACT_CONTENT_REQUIRED","Cần lưu nội dung hợp đồng đã soạn trước khi kích hoạt.",409);
             foreach(var key in References(d).Where(k=>k!=null).Distinct()){
                 PrivateDocumentReferences.ValidateOptional(id,key);
                 try{var file=await files.OpenReadAsync(id,key!,ct);await file.Stream.DisposeAsync();}
@@ -102,10 +112,10 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
             d.Profile.Status=DriverStatus.Active;d.Profile.IsOnline=false;
             Audit(actor,id,"driver.office.activate",DriverStatus.Active);return true;
         },ct);
-        return await DetailAsync(id,ct);
+        return await DetailAsync(id,ct,includeBank:true);
     }
     public async Task EnsureUploadAsync(Guid id,CancellationToken ct){await RequireOffice(id,ct);var d=await drivers.ReadAsync(id,ct)??throw Missing();if(!Editable(d))throw NotEditable();}
-    public async Task<AdminDriverOfficeDetail> OfficeDetailAsync(Guid id,CancellationToken ct){await RequireOffice(id,ct);return await DetailAsync(id,ct);}
+    public async Task<AdminDriverOfficeDetail> OfficeDetailAsync(Guid id,CancellationToken ct){await RequireOffice(id,ct);return await DetailAsync(id,ct,includeBank:true);}
     private Task<bool> IsOffice(Guid id,CancellationToken ct)=>db.AdminAuditLogs.AnyAsync(a=>a.EntityType=="DriverProfile"&&a.EntityId==id.ToString()&&a.Action=="driver.office.create",ct);
     private async Task RequireOffice(Guid id,CancellationToken ct){if(!await IsOffice(id,ct))throw new BusinessException("OFFICE_REGISTRATION_REQUIRED","Hồ sơ này không được tạo qua đăng ký trực tiếp tại trụ sở.",409);}
     private static bool Editable(DriverAggregate d)=>d.OpenSession==null&&d.Profile.Status is DriverStatus.Draft or DriverStatus.Pending or DriverStatus.RequiresUpdate or DriverStatus.Rejected;
@@ -116,7 +126,7 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
     private static BusinessException Missing()=>new("DRIVER_NOT_FOUND","Không tìm thấy tài xế.",404);
     private static BusinessException NotEditable()=>new("PROFILE_NOT_EDITABLE","Chỉ được sửa hồ sơ nháp hoặc hồ sơ cần bổ sung khi không có phiên hoạt động.",409);
     private static DriverOnboardingResponse Map(DriverAggregate d)=>new(
-        new(d.Profile.Id,d.Profile.FullName,d.Profile.AvatarUrl,d.Profile.DateOfBirth,d.Profile.Gender,d.Profile.OperatingArea,d.Profile.Status,d.Profile.IsOnline,d.Profile.AverageRating,d.Profile.RatingCount),
+        new(d.Profile.Id,d.Profile.FullName,d.Profile.AvatarUrl,d.Profile.DateOfBirth,d.Profile.Gender,d.Profile.OperatingArea,d.Profile.Status,d.Profile.IsOnline,d.Profile.AverageRating,d.Profile.RatingCount,d.Profile.PhoneNumber),
         d.Vehicle is not{} v?null:new(v.Id,v.VehicleType,v.Brand,v.Color,v.LicensePlate,v.SeatCount,v.Status),
         new(d.Documents?.IdentityCard,d.Documents?.DrivingLicense,d.Documents?.Contract,d.Documents?.VehicleRegistration,d.Documents?.VehicleInspection));
     private static IEnumerable<string?> References(DriverAggregate d)=>[d.Profile.AvatarUrl,d.Documents?.IdentityCard?.FrontImageUrl,d.Documents?.IdentityCard?.BackImageUrl,

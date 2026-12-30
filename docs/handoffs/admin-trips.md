@@ -1,0 +1,14 @@
+# Admin trip page
+
+- `/trips` is a full Admin workspace. Sidebar navigation from Overview/driver screens and Overview's Xem thêm open the route; old `/dashboard?section=trips` redirects. Trip details expand inline instead of opening a trip popup.
+- Root cause: the former popup reused Overview.recentTrips, limited to 10 rows in the selected overview period (today by default). Read-only aggregate diagnostics on the configured database found 20 DispatchTrips, zero today, with creation dates 2026-12-24 through 2026-12-29. The new list service returned all 20 on page 1/20. No live data was changed.
+- Backend: AdminTripsService + AdminTripsController, `GET /api/admin/trips`. Optional search/code/exact UUID/driver/customer name, named dispatch status, inclusive Vietnam-local fromDate/toDate; defaults all-time, page 1, pageSize 20; max size 50. Count and page use a RepeatableRead transaction, sorted CreatedAt/Id descending. API reuses AdminOverviewTrip DTO fields; null fare and unassigned-driver states remain explicit.
+- Authorization: database-backed Admin session + existing AdminOverview SuperAdmin policy; existing Admin CORS/client header. Staff and legacy service bearer tokens are denied. This matches current menu access.
+- Frontend: admin-trips service validates rows/paging, status mapping and stable record IDs; use-admin-trips debounces requests and aborts obsolete requests. TripsTable accepts server controls/count/loading/error while retaining Overview behavior. Date/status/search filters reset pagination, and results/error/empty states are separate.
+- No schema migration or dependency added. Backend API and Admin need deploying together; the existing deployed backend does not gain `/api/admin/trips` until updated.
+
+## Validation
+- 10 PostgreSQL/API tests pass across AdminTripsTests and AdminOverviewTests: historical rows beyond 10, pagination, Vietnamese date boundaries, filters, actual customer mapping, invalid input, unauthenticated/staff/service-token rejection, CORS and no-store.
+- All 42 Admin tests pass, including client response validation/filter encoding and page navigation. TypeScript/lint pass. Production export generated the `/trips` route. Expo export remains alive after `Exported: dist`; stop it after artifact verification.
+- Browser inspection used an isolated SSR fixture of the real workspace/table components with synthetic rows (mocked auth/data hooks/icons/date picker), at 1440px and 375px: 20 rows, no trip dialog or horizontal page overflow; loading state verified. The real database query and authenticated HTTP behavior were checked separately, not through an authenticated browser session.
+- `.local/trips-diagnostic` and `.local/trips-preview.cjs` are ignored local validation helpers; they contain no committed credentials. PostgreSQL tests use only random fixture databases on localhost:55432.

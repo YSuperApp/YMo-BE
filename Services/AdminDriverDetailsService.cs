@@ -49,6 +49,7 @@ public sealed class AdminDriverDetailsService(AppDbContext db,IDriverRepository 
         await drivers.WithDriverLockAsync(id,d=>{
             if(d.Profile.Status is not(DriverStatus.Active or DriverStatus.Suspended or DriverStatus.Locked))throw new BusinessException("OFFICE_DRAFT_REQUIRED","Hoàn thiện hồ sơ nháp tại mục Tạo mới tài xế.",409);
             if(d.Documents?.IdentityCard is{} identity&&(!string.Equals(identity.FullName?.Trim(),name,StringComparison.OrdinalIgnoreCase)||identity.DateOfBirth!=input.DateOfBirth))throw new BusinessException("IDENTITY_MISMATCH","Họ tên và ngày sinh phải khớp căn cước đã lưu.",409);
+            if(input.PhoneNumber is not null)d.Profile.PhoneNumber=DriverPhoneNumber.Normalize(input.PhoneNumber);
             d.Profile.FullName=name;d.Profile.DateOfBirth=input.DateOfBirth;d.Profile.Gender=input.Gender;d.Profile.OperatingArea=area;
             db.AdminAuditLogs.Add(Audit(actor,id,"driver.profile.update","Cập nhật thông tin hồ sơ tài xế."));return Task.FromResult(true);
         },ct);

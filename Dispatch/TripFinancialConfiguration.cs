@@ -48,6 +48,7 @@ public sealed class TripFareConfiguration : IEntityTypeConfiguration<TripFare>
         b.Property(x => x.PlatformSubsidyAmount).HasPrecision(18, 0);
         b.Property(x => x.CommissionAmount).HasPrecision(18, 0);
         b.Property(x => x.CommissionRate).HasPrecision(5, 2);
+        b.HasOne<YMo_BE.Entities.PlatformFeePolicy>().WithMany().HasForeignKey(x => x.PlatformFeePolicyId).OnDelete(DeleteBehavior.Restrict);
         b.Property(x => x.PaymentMethod).HasConversion<short>();
         b.Property(x => x.PaymentStatus).HasConversion<short>().HasDefaultValue(TripPaymentStatus.Pending);
     }

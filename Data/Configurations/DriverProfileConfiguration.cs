@@ -17,6 +17,7 @@ public sealed class DriverProfileConfiguration : IEntityTypeConfiguration<Driver
         b.HasKey(x => x.Id);
         b.HasIndex(x => x.AccountId).IsUnique();
         b.Property(x => x.FullName).HasMaxLength(150);
+        b.Property(x => x.PhoneNumber).HasMaxLength(16);
         b.Property(x => x.AvatarUrl).HasColumnType("text");
         b.Property(x => x.DateOfBirth).HasColumnType("date");
         b.Property(x => x.OperatingArea).HasMaxLength(255);

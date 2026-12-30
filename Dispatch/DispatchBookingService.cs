@@ -46,6 +46,7 @@ public sealed class DispatchBookingService(AppDbContext db, DispatchGrid grid, T
             VehicleType = input.VehicleType, Payment = input.Payment, ScheduledPickupAt = input.ScheduledPickupAt,
             PickupCell = grid.Cell(input.PickupLatitude, input.PickupLongitude, settings.Value.H3Resolution),
             CreatedAt = now, UpdatedAt = now, DispatchAt = dispatchAt, NextAttemptAt = dispatchAt, SearchUntil = dispatchAt.AddSeconds(settings.Value.SearchLifetimeSeconds) };
+        await YMo_BE.Services.PlatformFeeService.SnapshotAsync(db, trip.Fare!, ct);
         db.DispatchTrips.Add(trip); await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return DriverDispatchService.Map(trip);
     }

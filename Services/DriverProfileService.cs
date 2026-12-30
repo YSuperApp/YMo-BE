@@ -20,6 +20,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
     public Task<DriverProfileResponse> UpdateAsync(Guid driverId, DriverProfileInput input, CancellationToken ct) =>
         repository.WithDriverLockAsync(driverId, d => {
             Editable(d);
+            if(input.PhoneNumber is not null)d.Profile.PhoneNumber=DriverPhoneNumber.Normalize(input.PhoneNumber);
             if (input.DateOfBirth >= DriverTime.LocalDate(clock.GetUtcNow())) throw new BusinessException("BIRTH_DATE_INVALID", "Ngày sinh phải ở quá khứ.", 400);
             if (input.AvatarUrl is { } avatar && !PrivateDocumentReferences.IsOwned(driverId, avatar) &&
                 !(Uri.TryCreate(avatar, UriKind.Absolute, out var url) && url.Scheme == "https"))
@@ -204,7 +205,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
     {
         if (issues.Count != 0) throw new BusinessException(issues[0].Code, issues[0].Message, 409);
     }
-    private static DriverProfileResponse Profile(DriverProfile p) => new(p.Id, p.FullName, p.AvatarUrl, p.DateOfBirth, p.Gender, p.OperatingArea, p.Status, p.IsOnline, p.AverageRating, p.RatingCount);
+    private static DriverProfileResponse Profile(DriverProfile p) => new(p.Id, p.FullName, p.AvatarUrl, p.DateOfBirth, p.Gender, p.OperatingArea, p.Status, p.IsOnline, p.AverageRating, p.RatingCount,p.PhoneNumber);
     private static DriverVehicleResponse Vehicle(DriverVehicle v) => new(v.Id, v.VehicleType, v.Brand, v.Color, v.LicensePlate, v.SeatCount, v.Status);
     private static DriverDocumentsResponse Documents(DriverDocument? d) => new(d?.IdentityCard, d?.DrivingLicense, d?.Contract, d?.VehicleRegistration, d?.VehicleInspection);
     private static DriverOnboardingResponse Map(DriverAggregate d) => new(Profile(d.Profile), d.Vehicle is null ? null : Vehicle(d.Vehicle), Documents(d.Documents));
