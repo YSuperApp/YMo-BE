@@ -58,6 +58,7 @@ builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.G
 builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
 builder.Services.AddScoped<AdminOverviewService>();
 builder.Services.AddScoped<AdminTripsService>();
+builder.Services.AddScoped<AdminWithdrawalService>();
 builder.Services.AddScoped<DriverConsultationService>();
 builder.Services.AddScoped<PlatformFeeService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();

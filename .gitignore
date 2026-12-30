@@ -97,6 +97,9 @@ examples/
 # Office registration feature verification and handoff.
 !/tests/YMo.Driver.Tests/DriverConsultationTests.cs
 !/tests/YMo.Driver.Tests/PlatformFeeTests.cs
+!/tests/YMo.Driver.Tests/AdminWithdrawalTests.cs
+!/docs/specs/admin-withdrawals.md
+!/docs/handoffs/admin-withdrawals.md
 !/docs/specs/platform-fee.md
 !/docs/handoffs/platform-fee.md
 !/tests/YMo.Driver.Tests/AdminStaffModelTests.cs
