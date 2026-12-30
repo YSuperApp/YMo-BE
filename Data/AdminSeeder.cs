@@ -20,10 +20,10 @@ public sealed class AdminSeeder(AppDbContext db, IOptions<AdminSeedOptions> opti
     private static readonly (string Code, string Name, string Department, string[] Permissions)[] Roles = [
         ("OPS_MANAGER", "Trưởng bộ phận vận hành", "OPERATIONS", []),
         ("OPS_STAFF", "Nhân viên vận hành", "OPERATIONS", []),
-        ("DRIVER_MANAGER", "Trưởng bộ phận quản lý tài xế", "DRIVER", AdminPermissionCodes.All.ToArray()),
+        ("DRIVER_MANAGER", "Trưởng bộ phận quản lý tài xế", "DRIVER", AdminPermissionCodes.All.Where(p => p != AdminPermissionCodes.ConsultationsManage).ToArray()),
         ("DRIVER_STAFF", "Nhân viên quản lý tài xế", "DRIVER", [AdminPermissionCodes.DriversView, AdminPermissionCodes.DriverDocumentsReview, AdminPermissionCodes.DriverVehiclesReview]),
-        ("SUPPORT_MANAGER", "Trưởng bộ phận chăm sóc & an toàn", "SUPPORT", []),
-        ("SUPPORT_STAFF", "Nhân viên chăm sóc & an toàn", "SUPPORT", []),
+        ("SUPPORT_MANAGER", "Trưởng bộ phận chăm sóc & an toàn", "SUPPORT", [AdminPermissionCodes.ConsultationsManage]),
+        ("SUPPORT_STAFF", "Nhân viên chăm sóc & an toàn", "SUPPORT", [AdminPermissionCodes.ConsultationsManage]),
         ("FINANCE_MANAGER", "Trưởng bộ phận tài chính", "FINANCE", []),
         ("FINANCE_STAFF", "Nhân viên tài chính", "FINANCE", []),
         ("MARKETING_MANAGER", "Trưởng bộ phận marketing", "MARKETING", []),

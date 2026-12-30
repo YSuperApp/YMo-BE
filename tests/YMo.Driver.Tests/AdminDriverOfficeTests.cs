@@ -17,6 +17,52 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
     private static readonly TestClock Clock=new(TestData.Now);
     private static AdminDriverOfficeService Service(AppDbContext db,bool missingFiles=false)=>new(db,new DriverRepository(db),new DriverEligibilityPolicy(Options.Create(new DriverSessionOptions())),new Files(missingFiles),Options.Create(new DriverSessionOptions()),Clock);
     private static async Task<Guid> Admin(AppDbContext db){var a=new AdminAccount{Email=Guid.NewGuid().ToString("N")+"@example.test",PasswordHash=BCrypt.Net.BCrypt.HashPassword("Synthetic-only-123!",4),IsSuperAdmin=true,Status=AdminAccountStatus.Active,CreatedAt=Clock.Now,UpdatedAt=Clock.Now};db.AdminAccounts.Add(a);await db.SaveChangesAsync();return a.Id;}
+    [Fact] public async Task OfficePhoneIsNormalizedPersistedReturnedAndNotErasedByLegacyInput()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var office=Service(db);
+        var draft=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);
+        var id=draft.Onboarding.Profile.Id;var input=Complete(id);input.Profile.PhoneNumber="090 123 4567";
+        Assert.Equal("0901234567",(await office.SaveAsync(actor,id,input,default)).Onboarding.Profile.PhoneNumber);
+        input.Profile.PhoneNumber=null;await office.SaveAsync(actor,id,input,default);
+        Assert.Equal("0901234567",(await office.DetailAsync(id,default)).Onboarding.Profile.PhoneNumber);
+        input.Profile.PhoneNumber="bad";await Assert.ThrowsAsync<BusinessException>(()=>office.SaveAsync(actor,id,input,default));
+        Assert.Equal("0901234567",(await office.DetailAsync(id,default)).Onboarding.Profile.PhoneNumber);
+        input.Profile.PhoneNumber="";await office.SaveAsync(actor,id,input,default);
+        Assert.Null((await office.DetailAsync(id,default)).Onboarding.Profile.PhoneNumber);
+    }
+    [Fact] public async Task OfficeBankRoundTripsUpdatesOneRowAndPreservesLeadingZeroes()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var office=Service(db);
+        var draft=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);
+        var id=draft.Onboarding.Profile.Id;var input=Complete(id);
+        input.Bank=new(){BankCode="VCB",AccountNumber="00123456789",AccountHolderName="  NGUYEN VAN A  "};
+        var saved=await office.SaveAsync(actor,id,input,default);
+        Assert.Equal("00123456789",saved.Bank!.AccountNumber);Assert.Equal("NGUYEN VAN A",saved.Bank.AccountHolderName);
+        Assert.Equal(DriverBankCatalog.Banks.Single(b=>b.Code=="VCB").Name,saved.Bank.BankName);
+        var bankId=saved.Bank.Id;
+        Assert.Equal(bankId,(await office.OfficeDetailAsync(id,default)).Bank!.Id);
+        Assert.Null((await office.DetailAsync(id,default)).Bank);
+        input.Bank.AccountNumber="00987654321";await office.SaveAsync(actor,id,input,default);
+        input.Bank=null;await office.SaveAsync(actor,id,input,default);
+        await using var read=postgres.Context();var row=Assert.Single(await read.DriverBanks.Where(b=>b.DriverId==id).ToListAsync());
+        Assert.Equal(bankId,row.Id);Assert.Equal("00987654321",row.AccountNumber);Assert.Equal(Clock.Now,row.CreatedAt);Assert.Equal(Clock.Now,row.UpdatedAt);
+        var driverBank=await new DriverBankService(new DriverBankRepository(read)).GetAsync(id,default);
+        Assert.Equal(row.AccountNumber,driverBank!.AccountNumber);
+        var audit=await read.AdminAuditLogs.Where(a=>a.EntityId==id.ToString()).ToListAsync();
+        Assert.DoesNotContain(audit,a=>a.NewData?.ToString().Contains(row.AccountNumber)==true);
+    }
+    [Fact] public async Task InvalidOfficeBankDoesNotPartiallySaveProfileOrBank()
+    {
+        await using var db=postgres.Context();var actor=await Admin(db);var office=Service(db);
+        var draft=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Original Driver"},default);
+        var id=draft.Onboarding.Profile.Id;
+        foreach(var bank in new AdminDriverBankInput[]{new(){BankCode="FAKE",AccountNumber="00123",AccountHolderName="NAME"},new(){BankCode="VCB",AccountNumber="12x",AccountHolderName="NAME"},new(){BankCode="VCB",AccountNumber="00123",AccountHolderName=" "},new(){BankCode="VCB",AccountNumber=new string('1',51),AccountHolderName="NAME"}}){
+            var input=Complete(id);input.Profile.FullName="Must not persist";input.Bank=bank;
+            Assert.Equal("OFFICE_DRIVER_INPUT_INVALID",(await Assert.ThrowsAsync<BusinessException>(()=>office.SaveAsync(actor,id,input,default))).Code);
+        }
+        await using var read=postgres.Context();Assert.Equal("Original Driver",(await read.DriverProfiles.FindAsync(id))!.FullName);
+        Assert.False(await read.DriverBanks.AnyAsync(b=>b.DriverId==id));Assert.False(await read.DriverVehicles.AnyAsync(v=>v.DriverId==id));
+    }
     [Fact] public async Task CreateBuildsRealDraftAccountWalletPreferencesAndAuditWithoutIssuingLogin()
     {
         await using var db=postgres.Context();var actor=await Admin(db);var service=Service(db);var email=Guid.NewGuid().ToString("N")+"@example.test";
@@ -44,8 +90,8 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
     {
         await using var db=postgres.Context();var actor=await Admin(db);var service=Service(db);
         var draft=await service.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);
-        var id=draft.Onboarding.Profile.Id;var input=Complete(id);
-        var saved=await service.SaveAsync(actor,id,input,default);Assert.Equal(input.ContractContent,saved.Onboarding.Documents.Contract!.Content);Assert.Equal(DriverStatus.Draft,saved.Onboarding.Profile.Status);
+        var id=draft.Onboarding.Profile.Id;var input=Complete(id);input.ContractContent=null;
+        var saved=await service.SaveAsync(actor,id,input,default);Assert.Null(saved.Onboarding.Documents.Contract!.Content);Assert.Equal(DriverStatus.Draft,saved.Onboarding.Profile.Status);
         var active=await service.ActivateAsync(actor,id,new(true,true),default);
         Assert.Equal(DriverStatus.Active,active.Onboarding.Profile.Status);Assert.False(active.Onboarding.Profile.IsOnline);Assert.False(active.Editable);
         Assert.Equal(VehicleStatus.Approved,active.Onboarding.Vehicle!.Status);Assert.Equal(DocumentStatus.Approved,active.Onboarding.Documents.IdentityCard!.Status);
@@ -138,8 +184,9 @@ public sealed class AdminDriverOfficeTests(PostgresFixture postgres):IClassFixtu
         var created=await office.CreateAsync(actor,new(){Username=Guid.NewGuid().ToString("N")+"@example.test",Password="Synthetic-driver-only!",FullName="Office Driver"},default);var id=created.Onboarding.Profile.Id;
         await office.SaveAsync(actor,id,Complete(id),default);await office.ActivateAsync(actor,id,new(true,true),default);
         var details=new AdminDriverDetailsService(db,new DriverRepository(db),Clock);
-        var input=new AdminDriverUpdateInput{FullName="Office Driver",DateOfBirth=new(1995,1,1),Gender=Gender.Male,OperatingArea="Updated area"};
+        var input=new AdminDriverUpdateInput{PhoneNumber="090 123 4567",FullName="Office Driver",DateOfBirth=new(1995,1,1),Gender=Gender.Male,OperatingArea="Updated area"};
         await details.UpdateAsync(actor,id,input,default);var saved=await office.DetailAsync(id,default);Assert.Equal("Updated area",saved.Onboarding.Profile.OperatingArea);Assert.Equal(DriverStatus.Active,saved.Onboarding.Profile.Status);
+        Assert.Equal("0901234567",saved.Onboarding.Profile.PhoneNumber);
         input.FullName="Another person";Assert.Equal("IDENTITY_MISMATCH",(await Assert.ThrowsAsync<BusinessException>(()=>details.UpdateAsync(actor,id,input,default))).Code);
         var harness=new SessionHarness(postgres);await harness.Profiles(db).ReviewDriverAsync(id,new(DriverStatus.Locked),default,actor);
         var activity=await details.ActivityAsync(id,1,20,false,default);Assert.Contains(activity.Items,item=>item.Action=="driver.profile.update");Assert.Contains(activity.Items,item=>item.Action=="driver.account.review"&&item.Status==6);

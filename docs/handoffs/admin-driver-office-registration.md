@@ -1,5 +1,18 @@
 # Driver office registration
 
+## Driver phone number (2026-12-30)
+
+- Added optional DriverProfiles.PhoneNumber (varchar(16)) via migration 20261230021007_AddDriverPhoneNumber. Existing rows remain null; no backfill or unique constraint. Apply this migration to the target database before deploying the changed backend. No live database migration has been applied by the agent.
+- DriverProfileInput/AdminDriverUpdateInput accept phoneNumber (up to 32 formatted characters); office registration, management updates and Driver profile APIs normalize spaces/parentheses/dots/hyphens and validate 7–15 digits with optional leading +. Phone numbers remain text, preserving leading zeroes. Missing/null input preserves existing phone for older clients; explicit empty string clears it.
+- DriverProfileResponse/onboarding now include optional phoneNumber. Admin creation/profile edit forms show a phone input; management header and personal details display the persisted value instead of static missing-info text. No login identifier or phone verification behavior was added.
+- Regression coverage: office save/read/invalid-input rollback/legacy input, management edit, Driver profile update/read, phone format validation and frontend form round trip.
+
+## Contract upload workflow revision (2026-12-30)
+
+- Registration no longer offers template insertion, content editing, organization drafting fields or printing. Keep contract number/signing date, signed-file upload and signed-original confirmation.
+- Removed the UI and backend activation requirement for drafted ContractData.Content. Other document/signature/version/private-file checks remain. Existing optional content is preserved for compatibility.
+- Tabs now end with Bank (index 3), then Contract (index 4); activation confirmation remains with Contract. Regression tests cover activation with a signed file and null content, and disabled UI states for missing file/confirmation or an in-progress save.
+
 ## Management detail page
 
 - New `AdminDriverDetailsService` and explicit DTOs expose summary, bounded activity/notes and existing completed/cancelled trip history. Routes: `GET /drivers/{id}/summary`, `GET /drivers/{id}/activity?page=1&pageSize=10&notesOnly=true|false`, `GET /drivers/{id}/trips`; all under `/api/admin` with DB session + `drivers.view`.

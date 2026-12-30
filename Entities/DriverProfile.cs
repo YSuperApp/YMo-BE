@@ -7,6 +7,7 @@ public class DriverProfile
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid AccountId { get; set; }
     public string? FullName { get; set; }
+    public string? PhoneNumber { get; set; }
     public string? AvatarUrl { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     public Gender? Gender { get; set; }

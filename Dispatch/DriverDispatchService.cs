@@ -207,8 +207,8 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
     public static void ApplyCompletionFee(TripFare? fare)
     {
         if (fare?.FareAmount is not decimal amount || fare.CommissionAmount is not null) return;
-        // Temporary per-trip policy approved by the owner; no configuration table yet.
-        fare.CommissionRate ??= 25m;
+        // New bookings carry a policy snapshot. Preserve the historical rate for legacy fares without one.
+        fare.CommissionRate ??= YMo_BE.Services.PlatformFeeService.LegacyRatePercent;
         fare.CommissionAmount = decimal.Round(amount * fare.CommissionRate.Value / 100m, 0, MidpointRounding.AwayFromZero);
     }
     public static void CancelAssignment(DispatchTrip trip, TripAssignment assignment, DateTimeOffset now, int searchLifetimeSeconds)

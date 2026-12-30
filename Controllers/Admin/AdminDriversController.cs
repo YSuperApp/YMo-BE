@@ -15,6 +15,7 @@ namespace YMo_BE.Controllers.Admin;
 public sealed class AdminDriversController(AdminDriverOfficeService office,DriverFileUploadService uploads,IDriverFileStorage storage,AdminDriverDetailsService details,DriverTripHistoryService tripHistory):ControllerBase
 {
     private Guid Actor=>Guid.TryParse(User.FindFirstValue("admin_id"),out var id)&&id!=Guid.Empty?id:throw new BusinessException("ADMIN_REQUIRED","Vui lòng đăng nhập quản trị.",401);
+    [HttpGet("banks"),Authorize(Policy=AdminPermissionCodes.DriversOfficeRegister)] public IReadOnlyList<DriverBankOption> Banks()=>DriverBankCatalog.Banks;
     [HttpGet("{id:guid}/summary"),Authorize(Policy=AdminPermissionCodes.DriversView)]public Task<AdminDriverSummary> Summary(Guid id,CancellationToken ct)=>details.SummaryAsync(id,ct);
     [HttpGet("{id:guid}/activity"),Authorize(Policy=AdminPermissionCodes.DriversView)]public Task<PageResult<AdminDriverActivity>> Activity(Guid id,[FromQuery]int page=1,[FromQuery]int pageSize=20,[FromQuery]bool notesOnly=false,CancellationToken ct=default)=>details.ActivityAsync(id,page,pageSize,notesOnly,ct);
     [HttpGet("{id:guid}/trips"),Authorize(Policy=AdminPermissionCodes.DriversView)]public async Task<DriverTripHistoryResponse> Trips(Guid id,[FromQuery]DriverTripHistoryInput input,CancellationToken ct){await office.DetailAsync(id,ct);return await tripHistory.ReadAsync(id,input,ct);}

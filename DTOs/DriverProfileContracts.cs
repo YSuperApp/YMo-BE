@@ -7,6 +7,7 @@ namespace YMo_BE.DTOs;
 public sealed class DriverProfileInput
 {
     [MaxLength(150)] public string? FullName { get; set; }
+    [MaxLength(32)] public string? PhoneNumber { get; set; }
     [MaxLength(2048)] public string? AvatarUrl { get; set; }
     public DateOnly? DateOfBirth { get; set; }
     [EnumDataType(typeof(Gender))] public Gender? Gender { get; set; }
@@ -23,7 +24,7 @@ public sealed class DriverVehicleInput
 }
 
 public sealed record DriverProfileResponse(Guid Id, string? FullName, string? AvatarUrl, DateOnly? DateOfBirth,
-    Gender? Gender, string? OperatingArea, DriverStatus Status, bool IsOnline, decimal AverageRating, int RatingCount);
+    Gender? Gender, string? OperatingArea, DriverStatus Status, bool IsOnline, decimal AverageRating, int RatingCount,string? PhoneNumber=null);
 public sealed record DriverDocumentsResponse(IdentityCardData? IdentityCard, DrivingLicenseData? DrivingLicense,
     ContractData? Contract, VehicleRegistrationData? VehicleRegistration, VehicleInspectionData? VehicleInspection);
 public sealed record ReviewDocumentRequest(DriverDocumentKind Kind, DocumentStatus Status, [MaxLength(1000)] string? RejectionReason);
