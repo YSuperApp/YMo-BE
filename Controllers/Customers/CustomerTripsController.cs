@@ -29,6 +29,9 @@ public sealed class CustomerTripsController(CustomerBookingService bookings) : C
         =>bookings.HistoryAsync(Owner,limit,cursor,ct,status,date);
     [HttpGet("history/{id:guid}")]
     public Task<CustomerHistoryDetail> HistoryDetail(Guid id,CancellationToken ct)=>bookings.HistoryDetailAsync(Owner,id,ct);
+    [HttpGet("schedules")]
+    public Task<CustomerSchedulePage> Schedules([FromQuery]string status="upcoming",[FromQuery]int limit=20,[FromQuery]string? cursor=null,CancellationToken ct=default)
+        =>bookings.SchedulesAsync(Owner,status,limit,cursor,ct);
     [HttpGet("{id:guid}")]
     public Task<CustomerBookingResponse> Get(Guid id,CancellationToken ct)=>bookings.GetAsync(Owner,id,ct);
     [HttpGet("{id:guid}/driver-avatar")]

@@ -57,12 +57,22 @@ builder.Services.AddDriverAuthentication(builder.Configuration);
 builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.GetSection("AdminJwt"));
 builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
 builder.Services.AddScoped<AdminOverviewService>();
+builder.Services.AddScoped<AdminDriverOfficeService>();
+builder.Services.AddScoped<AdminDriverDetailsService>();
 builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<AdminAuthOptions>>(),
     Microsoft.Extensions.Options.Options.Create(sp.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<DriverJwtOptions>>().Get("AdminJwt"))));
 builder.Services.AddCustomerAuthentication(builder.Configuration);
 builder.Services.AddCustomerPlaces(builder.Configuration);
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerBookingService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerScheduleProcessor>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerNotificationService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerPushProcessor>();
+builder.Services.Configure<YMo_BE.Services.Customers.CustomerPushOptions>(builder.Configuration.GetSection("CustomerPush"));
+builder.Services.AddHttpClient<YMo_BE.Services.Customers.ICustomerPushTransport,YMo_BE.Services.Customers.CustomerPushTransport>(http=>http.Timeout=TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler{AllowAutoRedirect=false}).RemoveAllLoggers();
+builder.Services.AddHostedService<YMo_BE.Services.Customers.CustomerScheduleWorker>();
+builder.Services.AddHostedService<YMo_BE.Services.Customers.CustomerPushWorker>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerRatingService>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerProfileService>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerSupportService>();

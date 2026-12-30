@@ -9,6 +9,7 @@ using YMo_BE.Dispatch;
 using YMo_BE.DTOs.Customers;
 using YMo_BE.Helpers;
 using YMo_BE.Interfaces;
+using YMo_BE.Entities;
 using YMo_BE.Services.Customers;
 
 namespace YMo.Driver.Tests;
@@ -361,6 +362,176 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         var newInput=Input(tokens,owner);
         var rebook=await service.CreateAsync(owner,newInput,default);
         Assert.NotEqual(trip.Id,rebook.Id);Assert.Equal("searching",rebook.Status);
+    }
+
+    [Fact] public async Task CustomerScheduleRemindersAndActivationAreDurableAndIdempotent()
+    {
+        var h=new DispatchTestHarness(postgres);
+        var owner=new CustomerIdentity("schedule-test",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        var pickup=h.Sessions.Clock.GetUtcNow().AddHours(1);
+        var input=Input(tokens,owner) with {ScheduledPickupAt=pickup};
+        await using(var db=postgres.Context()) {
+            var service=Service(db,h,tokens,null);
+            var trip=await service.CreateAsync(owner,input,default);
+            Assert.Equal("scheduled",trip.Status);Assert.Equal(pickup,trip.ScheduledPickupAt);Assert.Null(trip.SearchUntil);
+            Assert.Equal(trip.Id,(await service.CreateAsync(owner,input,default)).Id);
+            Assert.Equal(trip.Id,(await service.ActiveAsync(owner,default)).Trip!.Id);
+            Assert.Equal("BOOKING_REQUEST_REUSED",(await Assert.ThrowsAsync<BusinessException>(()=>service.CreateAsync(owner,input with {ScheduledPickupAt=pickup.AddMinutes(1)},default))).Code);
+            var processor=new CustomerScheduleProcessor(db,Options.Create(h.Settings),h.Sessions.Clock);
+            await processor.TickAsync(default);Assert.Empty(await db.CustomerNotifications.Where(x=>x.TripId==trip.Id).ToListAsync());
+            h.Sessions.Clock.Now=pickup.AddMinutes(-30);
+            await processor.TickAsync(default);await processor.TickAsync(default);
+            Assert.Single(await db.CustomerNotifications.Where(x=>x.TripId==trip.Id&&x.Kind=="reminder-30").ToListAsync());
+            h.Sessions.Clock.Now=pickup.AddMinutes(-10);
+            await processor.TickAsync(default);await processor.TickAsync(default);
+            Assert.Single(await db.CustomerNotifications.Where(x=>x.TripId==trip.Id&&x.Kind=="reminder-10").ToListAsync());
+            Assert.Equal("scheduled",(await service.GetAsync(owner,trip.Id,default)).Status);
+        }
+        h.Sessions.Clock.Now=pickup;
+        // Separate service/context instances model a restarted host and concurrent workers.
+        async Task Tick(){await using var db=postgres.Context();await new CustomerScheduleProcessor(db,Options.Create(h.Settings),h.Sessions.Clock).TickAsync(default);}
+        await Task.WhenAll(Tick(),Tick());
+        await using var verify=postgres.Context();
+        var activated=await verify.DispatchTrips.SingleAsync(x=>x.RequestId==input.RequestId);
+        Assert.Equal(DispatchTripStatus.Searching,activated.Status);Assert.Equal(2,activated.BookingVersion);
+        Assert.Equal(pickup,activated.DispatchAt);Assert.True(activated.SearchUntil>pickup);
+        Assert.Equal(12000,activated.Fare!.FareAmount);
+        Assert.Single(await verify.CustomerNotifications.Where(x=>x.TripId==activated.Id&&x.Kind=="dispatched").ToListAsync());
+    }
+
+    [Fact] public async Task CustomerScheduleCancellationSuppressesRemindersAndDispatch()
+    {
+        var h=new DispatchTestHarness(postgres);
+        var owner=new CustomerIdentity("schedule-test",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var service=Service(db,h,tokens,null);
+        var now=h.Sessions.Clock.GetUtcNow();
+        var trip=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=now.AddMinutes(5)},default);
+        await service.CancelAsync(owner,trip.Id,default);
+        h.Sessions.Clock.Now=now.AddMinutes(6);
+        await new CustomerScheduleProcessor(db,Options.Create(h.Settings),h.Sessions.Clock).TickAsync(default);
+        Assert.Equal("cancelled",(await service.GetAsync(owner,trip.Id,default)).Status);
+        Assert.Empty(await db.CustomerNotifications.Where(x=>x.TripId==trip.Id).ToListAsync());
+        foreach(var invalid in new[]{now,now.AddDays(31)})
+            Assert.Equal("SCHEDULE_INVALID",(await Assert.ThrowsAsync<BusinessException>(()=>service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=invalid},default))).Code);
+    }
+
+    [Fact] public async Task CustomerScheduleNotificationInboxAndPushAreOwnerScopedAndRetrySafely()
+    {
+        var h=new DispatchTestHarness(postgres);var clock=h.Sessions.Clock;
+        var owner=new CustomerIdentity("schedule-push",Guid.NewGuid().ToString("N"));
+        var other=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var notifications=new CustomerNotificationService(db,clock);
+        var registration=new CustomerPushRegistration("expo","ExpoPushToken["+Guid.NewGuid().ToString("N")+"]");
+        var device=await notifications.RegisterAsync(owner,registration,default);
+        var trip=await Service(db,h,tokens,null).CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=clock.Now.AddHours(1)},default);
+        clock.Now=clock.Now.AddMinutes(30);
+        await new CustomerScheduleProcessor(db,Options.Create(h.Settings),clock).TickAsync(default);
+        var page=await notifications.ListAsync(owner,default);Assert.Single(page.Items);Assert.Equal(1,page.UnreadCount);
+        Assert.Empty((await notifications.ListAsync(other,default)).Items);
+        Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>notifications.ReadAsync(other,page.Items[0].Id,default))).StatusCode);
+        var fake=new FakeCustomerPush();fake.Results.Enqueue(new("retry"));fake.Results.Enqueue(new("receipt","ticket"));
+        var push=new CustomerPushProcessor(db,fake,Options.Create(new CustomerPushOptions()),clock);
+        await push.TickAsync(default);await push.TickAsync(default);Assert.Equal(1,fake.Sends);
+        clock.Now=clock.Now.AddSeconds(11);await push.TickAsync(default);Assert.Equal(2,fake.Sends);
+        clock.Now=clock.Now.AddSeconds(16);await push.TickAsync(default);Assert.Equal(1,fake.Receipts);
+        var delivery=await db.CustomerPushDeliveries.SingleAsync(x=>x.DeviceId==device);
+        Assert.Equal("delivered",delivery.Status);await push.TickAsync(default);Assert.Equal(2,fake.Sends);
+        await notifications.ReadAsync(owner,page.Items[0].Id,default);Assert.Equal(0,(await notifications.ListAsync(owner,default)).UnreadCount);
+        var transferred=await notifications.RegisterAsync(other,registration,default);Assert.NotEqual(device,transferred);
+        Assert.False((await db.CustomerPushDevices.SingleAsync(x=>x.Id==device)).Active);
+        await notifications.RevokeAsync(owner,transferred,default);Assert.True((await db.CustomerPushDevices.SingleAsync(x=>x.Id==transferred)).Active);
+    }
+
+    [Fact] public async Task CustomerNotificationReadAllCoversOlderPagesAndPreservesOtherOwnersAndReadTimes()
+    {
+        var h=new DispatchTestHarness(postgres);var clock=h.Sessions.Clock;
+        var owner=new CustomerIdentity("read-all",Guid.NewGuid().ToString("N"));
+        var other=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var otherIssuer=new CustomerIdentity("other-issuer",owner.Subject);
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var trip=await Service(db,h,tokens,null).CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=clock.Now.AddHours(1)},default);
+        var rows=Enumerable.Range(0,55).Select(i=>new CustomerNotification{TripId=trip.Id,CustomerIssuer=owner.Issuer,CustomerSubject=owner.Subject,Kind="fixture-"+i,Title="Notice",Body="Body",CreatedAt=clock.Now.AddMinutes(-i),ExpiresAt=clock.Now.AddDays(1)}).ToArray();
+        var oldRead=clock.Now.AddMinutes(-10);rows[0].ReadAt=oldRead;
+        var foreign=new CustomerNotification{TripId=trip.Id,CustomerIssuer=other.Issuer,CustomerSubject=other.Subject,Kind="foreign",Title="Notice",Body="Body",CreatedAt=clock.Now,ExpiresAt=clock.Now.AddDays(1)};
+        var issuerRow=new CustomerNotification{TripId=trip.Id,CustomerIssuer=otherIssuer.Issuer,CustomerSubject=otherIssuer.Subject,Kind="foreign-issuer",Title="Notice",Body="Body",CreatedAt=clock.Now,ExpiresAt=clock.Now.AddDays(1)};
+        db.CustomerNotifications.AddRange(rows);db.CustomerNotifications.AddRange(foreign,issuerRow);await db.SaveChangesAsync();
+        var service=new CustomerNotificationService(db,clock);Assert.Equal(50,(await service.ListAsync(owner,default)).Items.Count);
+        await service.ReadAllAsync(owner,default);
+        Assert.Equal(0,(await service.ListAsync(owner,default)).UnreadCount);
+        var saved=await db.CustomerNotifications.AsNoTracking().Where(n=>n.CustomerIssuer==owner.Issuer&&n.CustomerSubject==owner.Subject).ToListAsync();
+        Assert.Equal(55,saved.Count);Assert.Equal(oldRead,saved.Single(n=>n.Id==rows[0].Id).ReadAt);Assert.All(saved.Where(n=>n.Id!=rows[0].Id),n=>Assert.Equal(clock.Now,n.ReadAt));
+        Assert.Equal(1,(await service.ListAsync(other,default)).UnreadCount);Assert.Equal(1,(await service.ListAsync(otherIssuer,default)).UnreadCount);
+        clock.Now=clock.Now.AddMinutes(1);await service.ReadAllAsync(owner,default);
+        Assert.Equal(saved.Select(n=>n.ReadAt).OrderBy(x=>x), (await db.CustomerNotifications.AsNoTracking().Where(n=>n.CustomerIssuer==owner.Issuer&&n.CustomerSubject==owner.Subject).Select(n=>n.ReadAt).ToListAsync()).OrderBy(x=>x));
+    }
+
+    [Fact] public async Task CustomerScheduleCancelledQueuedRemindersAreNeverPushedAndShortNoticeSkipsElapsedThresholds()
+    {
+        var h=new DispatchTestHarness(postgres);var clock=h.Sessions.Clock;
+        var owner=new CustomerIdentity("schedule-push",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var notices=new CustomerNotificationService(db,clock);
+        await notices.RegisterAsync(owner,new("expo","ExpoPushToken["+Guid.NewGuid().ToString("N")+"]"),default);
+        var service=Service(db,h,tokens,null);var processor=new CustomerScheduleProcessor(db,Options.Create(h.Settings),clock);
+        var trip=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=clock.Now.AddHours(1)},default);
+        clock.Now=clock.Now.AddMinutes(30);await processor.TickAsync(default);
+        await service.CancelAsync(owner,trip.Id,default);
+        var fake=new FakeCustomerPush();await new CustomerPushProcessor(db,fake,Options.Create(new CustomerPushOptions()),clock).TickAsync(default);
+        Assert.Equal(0,fake.Sends);Assert.Equal("skipped",(await db.CustomerPushDeliveries.SingleAsync(x=>db.CustomerNotifications.Any(n=>n.Id==x.NotificationId&&n.TripId==trip.Id))).Status);
+        var shortTrip=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=clock.Now.AddMinutes(5)},default);
+        await processor.TickAsync(default);Assert.Empty(await db.CustomerNotifications.Where(x=>x.TripId==shortTrip.Id).ToListAsync());
+        clock.Now=clock.Now.AddMinutes(6);await processor.TickAsync(default);
+        Assert.Equal("searching",(await service.GetAsync(owner,shortTrip.Id,default)).Status);
+        Assert.Single(await db.CustomerNotifications.Where(x=>x.TripId==shortTrip.Id&&x.Kind=="dispatched").ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("web","http://127.0.0.1/private")]
+    [InlineData("web","https://example.com/push")]
+    [InlineData("web","https://fcm.googleapis.com.evil.test/push")]
+    [InlineData("expo","invalid-token")]
+    public void CustomerSchedulePushRegistrationRejectsUntrustedEndpoints(string kind,string endpoint)
+        =>Assert.Throws<BusinessException>(()=>CustomerNotificationService.Validate(new(kind,endpoint)));
+
+    private sealed class FakeCustomerPush : ICustomerPushTransport
+    {
+        public int Sends {get;private set;}public int Receipts {get;private set;}
+        public Queue<CustomerPushResult> Results {get;}=new();
+        public Task<CustomerPushResult> SendAsync(CustomerPushDevice device,CustomerNotification notice,CancellationToken ct){Sends++;return Task.FromResult(Results.TryDequeue(out var result)?result:new("delivered"));}
+        public Task<CustomerPushResult> ReceiptAsync(string ticket,CancellationToken ct){Receipts++;return Task.FromResult(new CustomerPushResult("delivered"));}
+    }
+
+    [Fact] public async Task CustomerScheduleListFiltersOwnersStatusesAndPagesByPickupTime()
+    {
+        var h=new DispatchTestHarness(postgres);var owner=new CustomerIdentity("schedule-list",Guid.NewGuid().ToString("N"));
+        var other=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();var service=Service(db,h,tokens,null);
+        var pickup=h.Sessions.Clock.GetUtcNow().AddHours(1);
+        var ids=new List<Guid>();
+        for(var i=0;i<3;i++) {
+            var trip=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=pickup},default);
+            await service.CancelAsync(owner,trip.Id,default);ids.Add(trip.Id);
+        }
+        var immediate=await service.CreateAsync(owner,Input(tokens,owner),default);await service.CancelAsync(owner,immediate.Id,default);
+        var upcoming=await service.CreateAsync(owner,Input(tokens,owner) with {ScheduledPickupAt=pickup.AddHours(4)},default);
+        await service.CreateAsync(other,Input(tokens,other) with {ScheduledPickupAt=pickup},default);
+        var first=await service.SchedulesAsync(owner,"cancelled",2,null,default);
+        Assert.Equal(1,first.UpcomingCount);Assert.Equal(3,first.CancelledCount);
+        var expected=ids.OrderByDescending(x=>x).ToArray();
+        Assert.Equal(expected.Take(2),first.Items.Select(x=>x.Id));Assert.NotNull(first.NextCursor);
+        var second=await service.SchedulesAsync(owner,"cancelled",2,first.NextCursor,default);
+        Assert.Equal(expected[2],Assert.Single(second.Items).Id);Assert.Null(second.NextCursor);
+        var pending=await service.SchedulesAsync(owner,"upcoming",20,null,default);
+        var item=Assert.Single(pending.Items);Assert.Equal(upcoming.Id,item.Id);Assert.Equal("scheduled",item.Status);Assert.Equal(pickup.AddHours(4),item.ScheduledPickupAt);
+        var foreign=await service.SchedulesAsync(other,"cancelled",20,null,default);Assert.Empty(foreign.Items);Assert.Equal(0,foreign.CancelledCount);
+        Assert.Empty((await service.SchedulesAsync(new CustomerIdentity("another-issuer",owner.Subject),"cancelled",20,null,default)).Items);
+        Assert.Equal("SCHEDULE_QUERY_INVALID",(await Assert.ThrowsAsync<BusinessException>(()=>service.SchedulesAsync(owner,"all",20,null,default))).Code);
+        Assert.Equal("SCHEDULE_QUERY_INVALID",(await Assert.ThrowsAsync<BusinessException>(()=>service.SchedulesAsync(owner,"upcoming",0,null,default))).Code);
     }
 
     private static async Task Finish(DispatchTestHarness h,Guid driverId,Guid tripId)

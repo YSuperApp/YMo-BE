@@ -19,4 +19,5 @@ public interface IDriverRepository
     void AddSession(DriverSession session);
     void AddVehicle(DriverVehicle vehicle);
     void AddDocuments(DriverDocument documents);
+    void AddAdminAudit(AdminAuditLog audit);
 }

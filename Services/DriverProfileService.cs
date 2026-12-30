@@ -103,9 +103,10 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
             return Task.FromResult(Profile(d.Profile));
         }, ct);
 
-    public async Task<DriverDocumentsResponse> ReviewDocumentAsync(Guid driverId, ReviewDocumentRequest input, CancellationToken ct)
+    public async Task<DriverDocumentsResponse> ReviewDocumentAsync(Guid driverId, ReviewDocumentRequest input, CancellationToken ct,Guid? actor=null)
     {
         var result = await repository.WithDriverLockAsync(driverId, d => {
+            if(d.Profile.Status==DriverStatus.Locked)throw new BusinessException("DRIVER_ACCOUNT_LOCKED","Cần mở khóa tài khoản trước khi xét duyệt lại giấy tờ.",409);
             if (input.Status is not (DocumentStatus.Approved or DocumentStatus.Rejected or DocumentStatus.RequiresUpdate))
                 throw new BusinessException("REVIEW_STATUS_INVALID", "Trạng thái xét duyệt không hợp lệ.", 400);
             if (input.Status != DocumentStatus.Approved && string.IsNullOrWhiteSpace(input.RejectionReason))
@@ -129,6 +130,7 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
             if (input.Status == DocumentStatus.Approved && !valid) throw new BusinessException("DOCUMENT_INVALID", "Giấy tờ chưa đầy đủ hoặc không hợp lệ.", 409);
             document.Status = input.Status; document.RejectionReason = input.Status == DocumentStatus.Approved ? null : input.RejectionReason?.Trim();
             d.Documents!.UpdatedAt = clock.GetUtcNow();
+            AuditReview(actor,driverId,"driver.document.review",(int)input.Status);
             if (input.Status != DocumentStatus.Approved) { Block(d); d.Profile.Status = DriverStatus.RequiresUpdate; }
             return Task.FromResult(Documents(d.Documents));
         }, ct);
@@ -136,9 +138,10 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
         return result;
     }
 
-    public async Task<DriverVehicleResponse> ReviewVehicleAsync(Guid driverId, ReviewVehicleRequest input, CancellationToken ct)
+    public async Task<DriverVehicleResponse> ReviewVehicleAsync(Guid driverId, ReviewVehicleRequest input, CancellationToken ct,Guid? actor=null)
     {
         var result = await repository.WithDriverLockAsync(driverId, d => {
+            if(d.Profile.Status==DriverStatus.Locked)throw new BusinessException("DRIVER_ACCOUNT_LOCKED","Cần mở khóa tài khoản trước khi xét duyệt lại phương tiện.",409);
             var vehicle = d.Vehicle ?? throw new BusinessException("VEHICLE_NOT_FOUND", "Không tìm thấy phương tiện.", 404);
             if (input.Status is not (VehicleStatus.Approved or VehicleStatus.RequiresUpdate or VehicleStatus.Rejected or VehicleStatus.Suspended))
                 throw new BusinessException("REVIEW_STATUS_INVALID", "Trạng thái xét duyệt không hợp lệ.", 400);
@@ -152,16 +155,17 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
             }
             else { Block(d); d.Profile.Status = input.Status == VehicleStatus.Suspended ? DriverStatus.Suspended : DriverStatus.RequiresUpdate; }
             vehicle.Status = input.Status; vehicle.UpdatedAt = clock.GetUtcNow();
+            AuditReview(actor,driverId,"driver.vehicle.review",(int)input.Status);
             return Task.FromResult(Vehicle(vehicle));
         }, ct);
         if (input.Status != VehicleStatus.Approved) await sessions.SuspendAsync(driverId, ct);
         return result;
     }
 
-    public async Task<DriverProfileResponse> ReviewDriverAsync(Guid driverId, ReviewDriverRequest input, CancellationToken ct)
+    public async Task<DriverProfileResponse> ReviewDriverAsync(Guid driverId, ReviewDriverRequest input, CancellationToken ct,Guid? actor=null)
     {
         var result = await repository.WithDriverLockAsync(driverId, d => {
-            if (input.Status is not (DriverStatus.Active or DriverStatus.RequiresUpdate or DriverStatus.Rejected or DriverStatus.Suspended))
+            if (input.Status is not (DriverStatus.Active or DriverStatus.RequiresUpdate or DriverStatus.Rejected or DriverStatus.Suspended or DriverStatus.Locked))
                 throw new BusinessException("REVIEW_STATUS_INVALID", "Trạng thái xét duyệt không hợp lệ.", 400);
             if (input.Status == DriverStatus.Active)
             {
@@ -170,12 +174,17 @@ public sealed class DriverProfileService(IDriverRepository repository, DriverEli
             }
             else Block(d);
             d.Profile.Status = input.Status;
+            AuditReview(actor,driverId,"driver.account.review",(int)input.Status);
             return Task.FromResult(Profile(d.Profile));
         }, ct);
         if (input.Status != DriverStatus.Active) await sessions.SuspendAsync(driverId, ct);
         return result;
     }
 
+    private void AuditReview(Guid? actor,Guid driver,string action,int status)
+    {
+        if(actor is{} id&&id!=Guid.Empty)repository.AddAdminAudit(new(){AdminAccountId=id,EntityType="DriverProfile",EntityId=driver.ToString(),Action=action,NewData=System.Text.Json.JsonSerializer.SerializeToElement(new{status}),CreatedAt=clock.GetUtcNow()});
+    }
     private void Block(DriverAggregate d)
     {
         d.Profile.IsOnline = false;

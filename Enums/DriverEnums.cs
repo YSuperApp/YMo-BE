@@ -1,6 +1,6 @@
 namespace YMo_BE.Enums;
 
-public enum DriverStatus { Draft = 0, Pending = 1, RequiresUpdate = 2, Active = 3, Rejected = 4, Suspended = 5 }
+public enum DriverStatus { Draft = 0, Pending = 1, RequiresUpdate = 2, Active = 3, Rejected = 4, Suspended = 5, Locked = 6 }
 public enum Gender { Unspecified = 0, Male = 1, Female = 2, Other = 3 }
 public enum VehicleType { Motorcycle = 1, Car = 2 }
 public enum VehicleStatus { Draft = 0, Pending = 1, Approved = 2, RequiresUpdate = 3, Rejected = 4, Suspended = 5 }

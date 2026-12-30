@@ -36,6 +36,7 @@ public sealed class DispatchTripConfiguration : IEntityTypeConfiguration<Dispatc
         b.HasIndex(x => new { x.CustomerIssuer, x.CustomerSubject }, "UX_DispatchTrips_ActiveCustomerBooking").IsUnique()
             .HasFilter("\"BookingQuoteNonce\" IS NOT NULL AND \"Status\" IN (0,1,3,7)");
         b.HasIndex(x => new { x.Status, x.NextAttemptAt });
+        b.HasIndex(x => new { x.Status, x.ScheduledPickupAt }).HasFilter("\"BookingQuoteNonce\" IS NOT NULL AND \"ScheduledPickupAt\" IS NOT NULL");
         b.HasIndex(x => new {x.CustomerIssuer, x.CustomerSubject, x.CreatedAt});
         b.HasIndex(x => new {x.PickupCell, x.CreatedAt});
         b.HasOne(x => x.Fare).WithOne().HasForeignKey<TripFare>(x => x.TripId).OnDelete(DeleteBehavior.Restrict);

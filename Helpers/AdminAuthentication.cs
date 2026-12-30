@@ -12,6 +12,7 @@ public static class AdminAuthentication
     public const string ClientHeader = "X-YMo-Admin-Client";
     public const string CorsPolicy = "AdminClients";
     public const string SessionPolicy = "AdminDatabaseSession";
+    public const string DriverOfficeReadPolicy = "AdminDriverOfficeRead";
     public const string SessionItem = "YMo.Admin.Session";
     private const string CookieSourceItem = "YMo.Admin.CookieSource";
 

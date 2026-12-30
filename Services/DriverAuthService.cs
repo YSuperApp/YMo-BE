@@ -40,6 +40,8 @@ public sealed class DriverAuthService(AppDbContext db, TimeProvider clock, IOpti
         var account = await db.DriverAccounts.Include(x => x.Profile).SingleOrDefaultAsync(x => x.Username == username, ct);
         var valid = BCrypt.Net.BCrypt.Verify(request.Password, account?.PasswordHash ?? DummyHash);
         if (!valid || account is null) throw new BusinessException("INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng.", 401);
+        if (account.Profile.Status == YMo_BE.Enums.DriverStatus.Locked)
+            throw new BusinessException("DRIVER_ACCOUNT_LOCKED", "Tài khoản tài xế đã bị khóa. Vui lòng liên hệ bộ phận quản lý.", 403);
         account.LastLoginAt = clock.GetUtcNow();
         account.LastLoginDevice = new() { DeviceId = request.Device?.DeviceId, DeviceName = request.Device?.DeviceName,
             Platform = request.Device?.Platform, OSVersion = request.Device?.OSVersion, IPAddress = remoteIp };
