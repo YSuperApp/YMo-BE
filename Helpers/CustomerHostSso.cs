@@ -137,12 +137,12 @@ public static class CustomerHostSsoEndpoints
             HostExchange? input;try{input=await http.Request.ReadFromJsonAsync<HostExchange>(http.RequestAborted);}catch{return Results.BadRequest();}
             if(!CustomerHostLeasePolicy.Exchange(input))return Results.BadRequest();
             var grant=await client.Exchange(input!,http.RequestAborted);return grant is null?Results.BadRequest():Results.Ok(grant);
-        }).DisableCors();
+        }).WithMetadata(new Microsoft.AspNetCore.Cors.DisableCorsAttribute());
         app.MapPost("/api/customer/superapp/revoke",async(HttpContext http,CustomerHostClient client)=>{
             if(!Bff(http,settings))return Results.Unauthorized();
             HostLeaseInput? input;try{input=await http.Request.ReadFromJsonAsync<HostLeaseInput>(http.RequestAborted);}catch{return Results.BadRequest();}
             if(!CustomerHostSettings.Opaque(input?.Lease))return Results.BadRequest();
             return await client.Revoke(input!.Lease!,http.RequestAborted)?Results.NoContent():Results.StatusCode(503);
-        }).DisableCors();
+        }).WithMetadata(new Microsoft.AspNetCore.Cors.DisableCorsAttribute());
     }
 }
