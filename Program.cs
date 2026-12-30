@@ -235,6 +235,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapControllers();
+app.MapCustomerHostSso(); // Disabled unless exact DEV provider service + keys are configured.
 app.MapHealthChecks("/health").AllowAnonymous();
 // Customer Long Polling keeps bearer credentials in request headers, not URL query parameters.
 app.MapHub<CustomerTripHub>("/hubs/customer-trips", o => {
