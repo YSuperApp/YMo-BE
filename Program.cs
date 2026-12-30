@@ -59,6 +59,7 @@ builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("A
 builder.Services.AddScoped<AdminOverviewService>();
 builder.Services.AddScoped<AdminTripsService>();
 builder.Services.AddScoped<AdminWithdrawalService>();
+builder.Services.AddScoped<AdminWithdrawalProcessingService>();
 builder.Services.AddScoped<DriverConsultationService>();
 builder.Services.AddScoped<PlatformFeeService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();

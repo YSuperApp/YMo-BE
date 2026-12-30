@@ -1,5 +1,7 @@
 # Admin driver withdrawal requests
 
+Processing and the dedicated detail page are documented in [admin-withdrawal-processing.md](admin-withdrawal-processing.md). The notes below describe the original read-only listing delivery.
+
 ## Delivered
 Admin sidebar has a dedicated Tài chính group containing the existing finance entry and Yêu cầu rút tiền (/withdrawals). Only requests in DriverWithdrawal, belonging to DriverProfile/DriverWallet, are listed. Search driver name/phone or exact request UUID, filter Pending/Processing/Completed/Rejected/Cancelled, paginate 20/50. Desktop full-width table, mobile cards and centered detail popup. Overview's pending withdrawal shortcut opens this page. Refresh every 20 seconds.
 

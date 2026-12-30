@@ -98,6 +98,9 @@ examples/
 !/tests/YMo.Driver.Tests/DriverConsultationTests.cs
 !/tests/YMo.Driver.Tests/PlatformFeeTests.cs
 !/tests/YMo.Driver.Tests/AdminWithdrawalTests.cs
+!/tests/YMo.Driver.Tests/AdminWithdrawalProcessingTests.cs
+!/docs/specs/admin-withdrawal-processing.md
+!/docs/handoffs/admin-withdrawal-processing.md
 !/tests/YMo.Driver.Tests/DriverWithdrawalRequestTests.cs
 !/docs/specs/driver-withdrawal-request.md
 !/docs/handoffs/driver-withdrawal-request.md
