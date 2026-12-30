@@ -19,6 +19,16 @@ namespace YMo.Driver.Tests;
 
 public sealed class DriverBankTests
 {
+    [Fact]
+    public void Office_bank_catalog_has_unique_codes_names_and_logo_urls()
+    {
+        Assert.True(DriverBankCatalog.Banks.Count>=40);
+        Assert.Equal(DriverBankCatalog.Banks.Count,DriverBankCatalog.Banks.Select(b=>b.Code).Distinct().Count());
+        Assert.Contains(DriverBankCatalog.Banks,b=>b.Code=="VCB"&&b.ShortName=="Vietcombank");
+        foreach(var bank in DriverBankCatalog.Banks){Assert.InRange(bank.Code.Length,1,20);Assert.InRange(bank.Name.Length,1,150);Assert.InRange(bank.ShortName.Length,1,150);Assert.StartsWith("https://cdn.vietqr.io/img/",bank.LogoUrl);Assert.EndsWith(".png",bank.LogoUrl);}
+        var method=typeof(YMo_BE.Controllers.Admin.AdminDriversController).GetMethod("Banks")!;
+        Assert.Equal(AdminPermissionCodes.DriversOfficeRegister,method.GetCustomAttribute<AuthorizeAttribute>()!.Policy);
+    }
     private sealed class BankRepository : IDriverBankRepository
     {
         public Guid? RequestedDriver { get; private set; }

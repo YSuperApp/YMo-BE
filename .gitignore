@@ -99,3 +99,5 @@ examples/
 !/tests/YMo.Driver.Tests/AdminDriverOfficeHttpTests.cs
 !/docs/specs/admin-driver-office-registration.md
 !/docs/handoffs/admin-driver-office-registration.md
+!/docs/specs/driver-beneficiary-bank.md
+!/docs/handoffs/driver-beneficiary-bank.md
