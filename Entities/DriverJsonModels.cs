@@ -69,6 +69,7 @@ public sealed class VehicleInspectionData : IReviewedDocument
 
 public sealed class ContractData
 {
+    public string? Content { get; set; }
     public string? ContractNumber { get; set; }
     public string? Version { get; set; }
     public string? FileUrl { get; set; }

@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using YMo_BE.DTOs;
 using YMo_BE.Entities;
 using YMo_BE.Enums;
@@ -10,11 +9,16 @@ namespace YMo_BE.Services;
 public sealed class DriverSessionService(IDriverRepository repository, DriverEligibilityPolicy policy,
     IDriverVerificationStore verification, IDriverFaceVerifier faces, IDriverTripGateway trips,
     IDriverConnectionTracker connections, IDriverSessionEvents events, TimeProvider clock,
-    IOptions<DriverSessionOptions> options, ILogger<DriverSessionService> logger) : IDriverSessionService
+    ILogger<DriverSessionService> logger) : IDriverSessionService
 {
     public async Task<EligibilityResponse> EligibilityAsync(Guid driverId, EligibilityRequest request, CancellationToken ct)
     {
         var driver = await ReadAsync(driverId, ct);
+        if (driver.OpenSession is { Status: SessionStatus.Closing } closing)
+        {
+            await SweepAsync(driverId, closing.Id, ct);
+            driver = await ReadAsync(driverId, ct);
+        }
         var issues = policy.Evaluate(driver, clock.GetUtcNow()).ToList();
         if (request.VehicleId == Guid.Empty || driver.Vehicle?.Id != request.VehicleId)
             issues.Add(new("VEHICLE_NOT_OWNED", "Phương tiện không thuộc tài xế.") );
@@ -73,9 +77,7 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
                 await repository.FindSessionAsync(driverId, request.SessionId, ct) ?? throw NotFound();
             if (session.EndedAt is not null) return session;
             if (session.Status == SessionStatus.Closing) { driver.Profile.IsOnline = false; return session; }
-            var timeout = TimeoutAt(session);
-            var intent = clock.GetUtcNow() >= timeout ? new ClosingIntent(SessionStatus.Terminated, timeout) : new(SessionStatus.Completed, null);
-            Fence(driver, session, intent);
+            Fence(driver, session, new(SessionStatus.Completed, null));
             return session;
         }, ct);
         if (closed.EndedAt is not null) return Map(closed);
@@ -88,15 +90,10 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     {
         var session = await repository.CurrentSessionAsync(driverId, ct);
         if (session is null) return null;
-        if (session.Status == SessionStatus.Active && clock.GetUtcNow() >= TimeoutAt(session))
-        {
-            await SweepAsync(driverId, session.Id, ct);
-            session = await repository.FindSessionAsync(driverId, session.Id, ct);
-        }
-        return session is null ? null : Map(session);
+        return await MapCurrentAsync(session, ct);
     }
     public async Task<DriverSessionResponse> GetAsync(Guid driverId, Guid sessionId, CancellationToken ct) =>
-        Map(await repository.FindSessionAsync(driverId, sessionId, ct) ?? throw NotFound());
+        await MapCurrentAsync(await repository.FindSessionAsync(driverId, sessionId, ct) ?? throw NotFound(), ct);
     public async Task<PageResult<DriverSessionResponse>> HistoryAsync(Guid driverId, PageQuery query, CancellationToken ct)
     {
         if (query.Page < 1 || query.PageSize is < 1 or > 100 || (long)(query.Page - 1) * query.PageSize > int.MaxValue)
@@ -115,23 +112,13 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
 
     public async Task HeartbeatAsync(Guid driverId, CancellationToken ct)
     {
-        var expired = await repository.WithDriverLockAsync(driverId, driver => {
+        await repository.WithDriverLockAsync(driverId, driver => {
             var session = driver.OpenSession;
             if (session is null || session.Status != SessionStatus.Active || !driver.Profile.IsOnline)
                 throw new BusinessException("SESSION_NOT_ACTIVE", "Không có phiên đang nhận chuyến.", 409);
-            if (clock.GetUtcNow() >= TimeoutAt(session))
-            {
-                Fence(driver, session, new(SessionStatus.Terminated, TimeoutAt(session)));
-                return Task.FromResult<Guid?>(session.Id);
-            }
             connections.Observe(session.Id, clock.GetUtcNow());
-            return Task.FromResult<Guid?>(null);
+            return Task.FromResult(true);
         }, ct);
-        if (expired is { } id)
-        {
-            await FinalizeAsync(driverId, id, ct);
-            throw new BusinessException("SESSION_TIMED_OUT", "Phiên đã hết hạn do mất kết nối. Cần xác minh lại.", 409);
-        }
     }
 
     public async Task SweepAsync(Guid driverId, Guid sessionId, CancellationToken ct)
@@ -139,8 +126,6 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         var closing = await repository.WithDriverLockAsync(driverId, driver => {
             var session = driver.OpenSession;
             if (session?.Id != sessionId) return Task.FromResult(false);
-            if (session.Status == SessionStatus.Active && clock.GetUtcNow() >= TimeoutAt(session))
-                Fence(driver, session, new(SessionStatus.Terminated, TimeoutAt(session)));
             return Task.FromResult(session.Status == SessionStatus.Closing);
         }, ct);
         if (closing) await FinalizeAsync(driverId, sessionId, ct);
@@ -149,13 +134,18 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
     {
         var session = await repository.FindSessionAsync(driverId, sessionId, ct) ?? throw NotFound();
         if (session.Status == SessionStatus.Closing) await FinalizeAsync(driverId, sessionId, ct);
+        else if (session.Status == SessionStatus.Active && session.EndedAt is null)
+        {
+            var response = await MapCurrentAsync(session, ct);
+            await PublishAsync(session, ct, completedTripCount: response.CompletedTripCount);
+        }
     }
     public async Task SuspendAsync(Guid driverId, CancellationToken ct)
     {
         var id = await repository.WithDriverLockAsync(driverId, driver => {
             driver.Profile.IsOnline = false;
             if (driver.OpenSession is not { } session) return Task.FromResult<Guid?>(null);
-            Fence(driver, session, new(SessionStatus.Terminated, Min(clock.GetUtcNow(), TimeoutAt(session))));
+            Fence(driver, session, new(SessionStatus.Terminated, clock.GetUtcNow()));
             return Task.FromResult<Guid?>(session.Id);
         }, ct);
         if (id is { } sessionId) await FinalizeAsync(driverId, sessionId, ct);
@@ -173,8 +163,8 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
             catch (BusinessException ex) when (ex.StatusCode == 503) { pendingReason = ex.Code; return session; }
             if (snapshot.HasInProgressTrip) { pendingReason = "TRIP_IN_PROGRESS"; return session; }
             if (snapshot.CompletedTripCount < 0) throw new BusinessException("TRIP_SNAPSHOT_INVALID", "Dữ liệu tổng kết chuyến không hợp lệ.", 503);
-            // A process restart loses ephemeral intent. Conservatively terminate at the last known cutoff.
-            var intent = connections.Intent(sessionId) ?? new(SessionStatus.Terminated, Min(clock.GetUtcNow(), TimeoutAt(session)));
+            // Only sessions already closing can reach here after a process restart.
+            var intent = connections.Intent(sessionId) ?? new(SessionStatus.Terminated, clock.GetUtcNow());
             var endedAt = intent.EndedAt ?? clock.GetUtcNow();
             if (endedAt < session.StartedAt) endedAt = session.StartedAt;
             session.EndedAt = endedAt;
@@ -194,11 +184,8 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         session.Status = SessionStatus.Closing;
         connections.Closing(session.Id, intent);
     }
-    private DateTimeOffset TimeoutAt(DriverSession session) =>
-        (connections.LastSeen(session.Id) ?? session.StartedAt).AddSeconds(options.Value.HeartbeatTimeoutSeconds);
-    private DateTimeOffset EffectiveEnd(DriverSession session) => session.EndedAt ?? connections.Intent(session.Id)?.EndedAt ??
-        (session.Status == SessionStatus.Closing && connections.Intent(session.Id)?.FinalStatus == SessionStatus.Completed
-            ? clock.GetUtcNow() : Min(clock.GetUtcNow(), TimeoutAt(session)));
+    private DateTimeOffset EffectiveEnd(DriverSession session) =>
+        session.EndedAt ?? connections.Intent(session.Id)?.EndedAt ?? clock.GetUtcNow();
     private async Task<DriverAggregate> ReadAsync(Guid driverId, CancellationToken ct) =>
         await repository.ReadAsync(driverId, ct) ?? throw new BusinessException("DRIVER_NOT_FOUND", "Không tìm thấy tài xế.", 404);
     private void RequireEligible(DriverAggregate driver)
@@ -211,13 +198,22 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         if (challenge.ReferenceKey is not null && challenge.ReferenceKey != driver.Profile.AvatarUrl)
             throw new BusinessException("FACE_REFERENCE_CHANGED", "Ảnh chân dung đã thay đổi. Vui lòng bắt đầu xác minh lại.", 409);
     }
-    private async Task<DriverSessionResponse> PublishAsync(DriverSession session, CancellationToken ct, string? pendingReason = null)
+    private async Task<DriverSessionResponse> PublishAsync(DriverSession session, CancellationToken ct, string? pendingReason = null, int? completedTripCount = null)
     {
         var response = Map(session);
         if (pendingReason is not null) response = response with { PendingReason = pendingReason };
+        if (completedTripCount is not null) response = response with { CompletedTripCount = completedTripCount.Value };
         try { await events.ChangedAsync(session.DriverId, response, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Session notification failed ({ErrorType})", ex.GetType().Name); }
         return response;
+    }
+    private async Task<DriverSessionResponse> MapCurrentAsync(DriverSession session, CancellationToken ct)
+    {
+        var response = Map(session);
+        if (session.Status != SessionStatus.Active || session.EndedAt is not null) return response;
+        var snapshot = await trips.ReadSessionAsync(session.DriverId, session.Id, ct);
+        if (snapshot.CompletedTripCount < 0) throw new BusinessException("TRIP_SNAPSHOT_INVALID", "Dữ liệu tổng kết chuyến không hợp lệ.", 503);
+        return response with { CompletedTripCount = snapshot.CompletedTripCount };
     }
     private static DriverSessionResponse Map(DriverSession s) => new(s.Id, s.StartedAt, s.EndedAt,
         s.EndedAt is null && s.Status == SessionStatus.Active && s.Driver.IsOnline, s.Status,
@@ -226,5 +222,4 @@ public sealed class DriverSessionService(IDriverRepository repository, DriverEli
         s.Driver.Vehicle is { } vehicle ? Vehicle(vehicle) : null);
     public static VehicleSummary Vehicle(DriverVehicle v) => new(v.Id, v.VehicleType, v.Brand, v.Color, v.LicensePlate, v.SeatCount);
     private static BusinessException NotFound() => new("SESSION_NOT_FOUND", "Không tìm thấy phiên của tài xế.", 404);
-    private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
 }

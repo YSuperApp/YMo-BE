@@ -64,7 +64,7 @@ public sealed class DriverDemoSeeder(AppDbContext db, IDriverFileStorage files, 
         if (profile is null) { profile = new() { Id = DriverId, AccountId = AccountId, Account = account }; db.DriverProfiles.Add(profile); }
         profile.FullName = "Nguyễn Minh Hoàng"; profile.AvatarUrl = prefix + "avatar.jpg"; profile.DateOfBirth = new(1998, 8, 15);
         profile.Gender = Gender.Male; profile.OperatingArea = "TP. Hồ Chí Minh"; profile.Status = DriverStatus.Active; profile.IsOnline = false;
-        profile.AverageRating = 0; profile.RatingCount = 0;
+        if (profile.RatingCount == 0) profile.AverageRating = 5m;
 
         var vehicle = await db.DriverVehicles.SingleOrDefaultAsync(x => x.DriverId == DriverId || x.Id == VehicleId, ct);
         if (vehicle is not null && (vehicle.DriverId != DriverId || vehicle.Id != VehicleId)) throw new InvalidOperationException("Phương tiện demo có liên kết khác; không ghi đè.");

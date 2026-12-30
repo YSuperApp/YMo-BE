@@ -1,0 +1,13 @@
+# Pickup routing diagnostics
+
+Dispatch is receiving searching trips and Driver GPS publication succeeds. Read-only comparisons found an online matching motorcycle approximately 10 m from pickup. A Google matrix request from the development machine returned HTTP 403 / PERMISSION_DENIED / ACCESS_DENIED. This does not prove the same error occurs on Render: the key is IP restricted and the two allowed CIDRs match Render's displayed outbound CIDRs.
+
+The user's pasted server log contains `Dispatch cycle deferred; dependencies are unavailable.` at lines 256–257 after candidate/profile/document/session queries. No provider status or exception category is present, so the server root cause remains unconfirmed.
+
+Update after deployment: the new server log attachment `415ae304-bbde-4b81-b53f-21d7673cdcfb/Pasted text.txt` confirms `Pickup routing failed: Category=ACCESS_DENIED HttpStatus=403` and `Code=ROUTING_UNAVAILABLE HttpStatus=503`, twice. Google is rejecting the deployed backend's matrix request before an offer can be published. Verify that Render's Dispatch__GoogleRoutesApiKey is exactly the key reviewed in Google Cloud, then verify that key's project API access and billing. Matching outbound CIDRs alone do not verify the deployed key value. Never print or request the raw key in chat.
+
+Internal review: 34 focused routing/dispatch tests passed, including request URL/headers/coordinate direction for motorcycle and car, independent customer/dispatch key binding, and a local PostgreSQL pipeline using the real routing adapter with simulated Google responses. HTTP 200 publishes an offer; the observed HTTP 403 produces ROUTING_UNAVAILABLE with no offer while the driver remains online. Presence/inbox and Google are simulated in that pipeline; live Redis and Google access are not established by these tests. No production logic changes were needed for the reviewed contract. User confirmed deployed key matches; screenshots confirm project billing linkage and matching outbound CIDRs.
+
+The diagnostic-only revision reads bounded error bodies and logs whitelisted categories and HTTP status only, including array-wrapped Google errors. It never logs keys, coordinates, provider messages or metadata. DispatchWorker reports business error codes. A subsequent implementation adds the narrowly scoped [Compute Routes fallback](pickup-route-fallback.md); refer to that handoff for current behavior and validation.
+
+Validation: 13 focused tests passed (PickupRoutingDiagnosticsTests and DispatchRoutingTests). Deploy this change to collect precise server-side errors during a fresh customer search. User is reviewing Google Cloud key settings; keep Routes API enabled and verify the key configured on Render belongs to the reviewed project.

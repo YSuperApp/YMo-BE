@@ -1,0 +1,10 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+namespace YMo_BE.DTOs.Customers;
+public sealed record PlaceSearchInput([Required, StringLength(200, MinimumLength = 2)] string Query, Guid SessionToken);
+public sealed record PlaceDetailsInput([Required, StringLength(512)] string PlaceId, Guid SessionToken);
+public sealed record PlaceReverseInput([property: JsonRequired] double Latitude, [property: JsonRequired] double Longitude);
+public sealed record PlaceSuggestion(string PlaceId, string Label);
+public sealed record PlaceLocation(string PlaceId, string Address, double Latitude, double Longitude);
+public sealed record PlaceSuggestionsResponse(IReadOnlyList<PlaceSuggestion> Suggestions);
+public sealed record PlaceReverseResponse(PlaceLocation? Location);
