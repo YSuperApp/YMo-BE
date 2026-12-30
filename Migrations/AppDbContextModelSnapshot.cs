@@ -985,6 +985,73 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.DriverConsultationRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AreaCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset?>("ConsultedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("HandledByAdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("PhoneNumber")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VehicleType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HandledByAdminId");
+
+                    b.HasIndex("PhoneNumber");
+
+                    b.HasIndex("CreatedAt", "Id");
+
+                    b.HasIndex("Status", "CreatedAt", "Id");
+
+                    b.ToTable("DriverConsultationRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DriverConsultation_Input", "length(btrim(\"FullName\")) BETWEEN 2 AND 100 AND \"PhoneNumber\" ~ '^0[35789][0-9]{8}$' AND \"AreaCode\" IN ('hcm','hanoi','danang','other') AND \"VehicleType\" IN ('bike','car')");
+
+                            t.HasCheckConstraint("CK_DriverConsultation_State", "(\"Status\" = 'New' AND \"HandledByAdminId\" IS NULL AND \"ConsultedAt\" IS NULL) OR (\"Status\" = 'InProgress' AND \"HandledByAdminId\" IS NOT NULL AND \"ConsultedAt\" IS NULL) OR (\"Status\" = 'Completed' AND \"HandledByAdminId\" IS NOT NULL AND \"ConsultedAt\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_DriverConsultation_Times", "\"UpdatedAt\" >= \"CreatedAt\" AND (\"ConsultedAt\" IS NULL OR \"ConsultedAt\" >= \"CreatedAt\")");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Entities.DriverDocument", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1779,6 +1846,16 @@ namespace YMo_BE.Migrations
                         .HasForeignKey("YMo_BE.Entities.DriverBank", "DriverId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.DriverConsultationRequest", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.AdminAccount", "HandledByAdmin")
+                        .WithMany()
+                        .HasForeignKey("HandledByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("HandledByAdmin");
                 });
 
             modelBuilder.Entity("YMo_BE.Entities.DriverDocument", b =>

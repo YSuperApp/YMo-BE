@@ -58,6 +58,7 @@ builder.Services.Configure<DriverJwtOptions>("AdminJwt", builder.Configuration.G
 builder.Services.Configure<AdminAuthOptions>(builder.Configuration.GetSection("AdminAuth"));
 builder.Services.AddScoped<AdminOverviewService>();
 builder.Services.AddScoped<AdminTripsService>();
+builder.Services.AddScoped<DriverConsultationService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();
 builder.Services.AddScoped<AdminDriverDetailsService>();
 builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
@@ -172,6 +173,8 @@ builder.Services.AddSignalR(o => { o.EnableDetailedErrors = false; o.MaximumRece
 builder.Services.AddScoped<IDriverSessionEvents, SignalRDriverSessionEvents>();
 builder.Services.AddHostedService<DriverSessionMonitor>();
 builder.Services.AddRateLimiter(o => {
+    o.AddPolicy("driver-consultation", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ =>
+        new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("driver-top-up", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("driver_id")?.Value ?? "unknown", _ =>
         new FixedWindowRateLimiterOptions {PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0}));
