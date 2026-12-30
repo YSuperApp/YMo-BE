@@ -81,6 +81,7 @@ public sealed class TripFare
     public decimal? PlatformSubsidyAmount { get; set; }
     public Guid? PromotionId { get; set; }
     public decimal? CommissionRate { get; set; }
+    public long? PlatformFeePolicyId { get; set; }
     public decimal? CommissionAmount { get; set; }
     public DispatchPayment PaymentMethod { get; set; }
     public TripPaymentStatus PaymentStatus { get; set; }

@@ -7,6 +7,7 @@ namespace YMo_BE.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<DriverConsultationRequest> DriverConsultationRequests => Set<DriverConsultationRequest>();
+    public DbSet<PlatformFeePolicy> PlatformFeePolicies => Set<PlatformFeePolicy>();
     public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
     public DbSet<AdminProfile> AdminProfiles => Set<AdminProfile>();
     public DbSet<Department> Departments => Set<Department>();

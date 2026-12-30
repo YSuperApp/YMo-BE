@@ -86,6 +86,7 @@ public sealed partial class CustomerBookingService(AppDbContext db, CustomerQuot
             NextAttemptAt=dispatchAt,SearchUntil=dispatchAt.AddSeconds(dispatch.Value.SearchLifetimeSeconds),
         };
         trip.Fare=new TripFare {TripId=trip.Id,FareAmount=claims.Amount,PaymentMethod=DispatchPayment.Cash,PaymentStatus=TripPaymentStatus.Pending};
+        await PlatformFeeService.SnapshotAsync(db,trip.Fare,ct);
         db.DispatchTrips.Add(trip);
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return await MapAsync(trip,ct);

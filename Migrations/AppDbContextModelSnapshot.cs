@@ -339,6 +339,9 @@ namespace YMo_BE.Migrations
                         .HasColumnType("smallint")
                         .HasDefaultValue((short)0);
 
+                    b.Property<long?>("PlatformFeePolicyId")
+                        .HasColumnType("bigint");
+
                     b.Property<decimal?>("PlatformSubsidyAmount")
                         .HasPrecision(18)
                         .HasColumnType("numeric(18,0)");
@@ -350,6 +353,8 @@ namespace YMo_BE.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("TripId");
+
+                    b.HasIndex("PlatformFeePolicyId");
 
                     b.ToTable("TripFare", null, t =>
                         {
@@ -1718,6 +1723,39 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.PlatformFeePolicy", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByAdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("RatePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByAdminId");
+
+                    b.ToTable("PlatformFeePolicies", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PlatformFeePolicies_Rate", "\"RatePercent\" BETWEEN 0 AND 100");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Dispatch.TripAssignment", b =>
                 {
                     b.HasOne("YMo_BE.Entities.DriverProfile", null)
@@ -1750,6 +1788,11 @@ namespace YMo_BE.Migrations
 
             modelBuilder.Entity("YMo_BE.Dispatch.TripFare", b =>
                 {
+                    b.HasOne("YMo_BE.Entities.PlatformFeePolicy", null)
+                        .WithMany()
+                        .HasForeignKey("PlatformFeePolicyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
                         .WithOne("Fare")
                         .HasForeignKey("YMo_BE.Dispatch.TripFare", "TripId")
@@ -2016,6 +2059,16 @@ namespace YMo_BE.Migrations
                         .HasPrincipalKey("Id", "DriverId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.PlatformFeePolicy", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.AdminAccount", "CreatedByAdmin")
+                        .WithMany()
+                        .HasForeignKey("CreatedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByAdmin");
                 });
 
             modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>
