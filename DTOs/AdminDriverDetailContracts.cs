@@ -9,6 +9,7 @@ public sealed record AdminDriverActivity(Guid Id,string Action,string Actor,stri
 public sealed class AdminDriverNoteInput{[Required,StringLength(2000)]public string Content{get;set;}="";}
 public sealed class AdminDriverUpdateInput
 {
+    [MaxLength(32)]public string? PhoneNumber{get;set;}
     [Required,StringLength(150,MinimumLength=2)]public string FullName{get;set;}="";
     public DateOnly? DateOfBirth{get;set;}
     [EnumDataType(typeof(Gender))]public Gender Gender{get;set;}

@@ -1151,6 +1151,10 @@ namespace YMo_BE.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<int>("RatingCount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

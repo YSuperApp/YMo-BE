@@ -126,7 +126,7 @@ public sealed partial class AdminDriverOfficeService(AppDbContext db,IDriverRepo
     private static BusinessException Missing()=>new("DRIVER_NOT_FOUND","Không tìm thấy tài xế.",404);
     private static BusinessException NotEditable()=>new("PROFILE_NOT_EDITABLE","Chỉ được sửa hồ sơ nháp hoặc hồ sơ cần bổ sung khi không có phiên hoạt động.",409);
     private static DriverOnboardingResponse Map(DriverAggregate d)=>new(
-        new(d.Profile.Id,d.Profile.FullName,d.Profile.AvatarUrl,d.Profile.DateOfBirth,d.Profile.Gender,d.Profile.OperatingArea,d.Profile.Status,d.Profile.IsOnline,d.Profile.AverageRating,d.Profile.RatingCount),
+        new(d.Profile.Id,d.Profile.FullName,d.Profile.AvatarUrl,d.Profile.DateOfBirth,d.Profile.Gender,d.Profile.OperatingArea,d.Profile.Status,d.Profile.IsOnline,d.Profile.AverageRating,d.Profile.RatingCount,d.Profile.PhoneNumber),
         d.Vehicle is not{} v?null:new(v.Id,v.VehicleType,v.Brand,v.Color,v.LicensePlate,v.SeatCount,v.Status),
         new(d.Documents?.IdentityCard,d.Documents?.DrivingLicense,d.Documents?.Contract,d.Documents?.VehicleRegistration,d.Documents?.VehicleInspection));
     private static IEnumerable<string?> References(DriverAggregate d)=>[d.Profile.AvatarUrl,d.Documents?.IdentityCard?.FrontImageUrl,d.Documents?.IdentityCard?.BackImageUrl,
