@@ -11,6 +11,7 @@ using YMo_BE.Middlewares;
 using YMo_BE.Repositories;
 using YMo_BE.Services;
 using YMo_BE.Dispatch;
+using YMo_BE.Services.Customers;
 
 LocalEnvironment.Load(Directory.GetCurrentDirectory());
 var seedDriverDemo = args.Contains("--seed-driver-demo", StringComparer.Ordinal);
@@ -144,6 +145,16 @@ builder.Services.AddSingleton<RedisDriverPresenceStore>();
 builder.Services.AddSingleton<IDriverPresenceStore>(sp => sp.GetRequiredService<RedisDriverPresenceStore>());
 builder.Services.AddSingleton<IDriverTripInbox, RedisDriverTripInbox>();
 builder.Services.AddScoped<DriverDispatchService>();
+var hostNotifications=HostNotificationOptions.Load(builder.Configuration);
+if(hostNotifications is not null)
+{
+    builder.Services.AddSingleton(hostNotifications);
+    builder.Services.AddScoped<HostTripOutbox>();
+    builder.Services.AddHttpClient<HostNotificationTransport>(client=>client.Timeout=TimeSpan.FromSeconds(12))
+        .ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false})
+        .RedactLoggedHeaders(new[]{"Authorization"});
+    builder.Services.AddHostedService<HostNotificationWorker>();
+}
 builder.Services.AddScoped<DispatchDemandService>();
 builder.Services.AddScoped<DriverTripRouteService>();
 builder.Services.AddScoped<DispatchBookingService>();

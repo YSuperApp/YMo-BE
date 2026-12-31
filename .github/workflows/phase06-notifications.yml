@@ -1,0 +1,54 @@
+name: Phase 06 notification outbox
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/phase06-notifications.yml'
+      - 'Dispatch/**'
+      - 'Services/Customers/**'
+      - 'tests/YMo.Driver.Tests/**'
+      - 'Migrations/**'
+      - 'Program.cs'
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/phase06-notifications.yml'
+      - 'Dispatch/**'
+      - 'Services/Customers/**'
+      - 'tests/YMo.Driver.Tests/**'
+      - 'Migrations/**'
+      - 'Program.cs'
+permissions:
+  contents: read
+jobs:
+  verify-notification-outbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ymo_test
+          POSTGRES_PASSWORD: fixture-ci-disposable-only
+          POSTGRES_DB: postgres
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U ymo_test -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      YMO_TEST_POSTGRES: Host=127.0.0.1;Port=55432;Database=postgres;Username=ymo_test;Password=fixture-ci-disposable-only;Pooling=false;SSL Mode=Disable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verify isolated transactional outbox and existing trip regression
+        run: >-
+          dotnet test tests/YMo.Driver.Tests/YMo.Driver.Tests.csproj --configuration Release
+          --filter "FullyQualifiedName~HostNotificationOutboxTests|FullyQualifiedName~CashConfirmationAndReceiptAreAtomicOwnerScopedAndIdempotent|FullyQualifiedName~FailedWalletPostingRollsBackCashConfirmationAndAllowsRetry|FullyQualifiedName~YMo.Driver.Tests.DispatchServiceTests"
+          --logger "console;verbosity=normal"

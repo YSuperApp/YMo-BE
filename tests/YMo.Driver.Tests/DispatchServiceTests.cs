@@ -124,10 +124,11 @@ internal sealed class DispatchTestHarness(PostgresFixture postgres)
     private TestTripInbox? inbox;
     public TestTripInbox Inbox => inbox ??= new(Sessions.Clock);
     public DispatchOptions Settings { get; } = new() {Enabled = true};
+    public bool HostNotifications {get;set;}
     public CustomerIdentity Owner { get; } = new("test-customer", "test-owner");
     public DriverDispatchService Service(AppDbContext db) => new(db, new DriverRepository(db), Presence, Inbox, new(), Sessions.Clock,
         Options.Create(Settings), Sessions.Connections, new(Options.Create(Sessions.Settings)), Events,
-        Sessions.Service(db), new(db), NullLogger<DriverDispatchService>.Instance);
+        Sessions.Service(db), new(db), NullLogger<DriverDispatchService>.Instance,hostTripOutbox:HostNotifications?new YMo_BE.Services.Customers.HostTripOutbox(db):null);
     public async Task<T> Run<T>(Func<DriverDispatchService, Task<T>> action) { await using var db = postgres.Context(); return await action(Service(db)); }
     public async Task<(Guid DriverId, Guid SessionId)> Online()
     {
