@@ -140,13 +140,17 @@ public sealed class SystemWalletTests(PostgresFixture postgres) : IClassFixture<
         using var client = new HttpClient(new HttpClientHandler {UseCookies = false}) {BaseAddress = server.Client.BaseAddress};
         client.DefaultRequestHeaders.Add("Origin", "http://localhost:8101"); client.DefaultRequestHeaders.Add(AdminAuthentication.ClientHeader, "web");
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("api/admin/system-wallet")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("api/admin/finance")).StatusCode);
         var login = await client.PostAsJsonAsync("api/admin/auth/login", new {email, password}); login.EnsureSuccessStatusCode();
         client.DefaultRequestHeaders.Add("Cookie", login.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
         var response = await client.GetAsync("api/admin/system-wallet"); response.EnsureSuccessStatusCode(); Assert.True(response.Headers.CacheControl!.NoStore);
+        var finance = await client.GetAsync("api/admin/finance?range=week"); finance.EnsureSuccessStatusCode(); Assert.True(finance.Headers.CacheControl!.NoStore);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("api/admin/system-wallet?type=0")).StatusCode);
         await using (var db = postgres.Context()) {var actor = await db.AdminAccounts.SingleAsync(x => x.Email == email); actor.IsSuperAdmin = false; actor.Role = await db.AdminRoles.SingleAsync(x => x.Code == "DRIVER_MANAGER"); await db.SaveChangesAsync();}
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("api/admin/system-wallet")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("api/admin/finance")).StatusCode);
         client.DefaultRequestHeaders.Remove("Cookie"); client.DefaultRequestHeaders.Authorization = new("Bearer", server.AdminToken());
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("api/admin/system-wallet")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("api/admin/finance")).StatusCode);
     }
 }

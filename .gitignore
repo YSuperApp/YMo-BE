@@ -132,3 +132,6 @@ examples/
 !/docs/handoffs/system-wallet.md
 !/tests/YMo.Driver.Tests/SystemWalletTests.cs
 !/tests/YMo.Driver.Tests/SystemWalletMigrationTests.cs
+!/tests/YMo.Driver.Tests/AdminFinanceTests.cs
+!/docs/specs/admin-finance-api.md
+!/docs/handoffs/admin-finance-api.md

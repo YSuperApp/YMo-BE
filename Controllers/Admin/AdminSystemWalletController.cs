@@ -13,6 +13,7 @@ namespace YMo_BE.Controllers.Admin;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AdminSystemWalletController(AppDbContext db) : ControllerBase
 {
-    [HttpGet] public Task<SystemWalletView> Get(CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] string? type = null) =>
-        new AdminSystemWalletService(db).GetAsync(page, pageSize, type, ct);
+    [HttpGet] public Task<SystemWalletView> Get(CancellationToken ct, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] string? type = null,
+        [FromQuery] string? fromDate = null, [FromQuery] string? toDate = null, [FromQuery] string? status = null) =>
+        new AdminSystemWalletService(db).GetAsync(page, pageSize, type, ct, fromDate, toDate, status);
 }
