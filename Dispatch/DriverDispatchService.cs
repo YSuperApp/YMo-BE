@@ -12,7 +12,7 @@ namespace YMo_BE.Dispatch;
 public sealed class DriverDispatchService(AppDbContext db, IDriverRepository drivers, IDriverPresenceStore presence, IDriverTripInbox inbox,
     DispatchGrid grid, TimeProvider clock, IOptions<DispatchOptions> settings,
     IDriverConnectionTracker connections, DriverEligibilityPolicy policy, IDispatchEvents events,
-    IDriverSessionService sessions, DriverTripWalletSettlement wallet, ILogger<DriverDispatchService> logger, ICustomerTripEvents? customerEvents = null)
+    IDriverSessionService sessions, DriverTripWalletSettlement wallet, ILogger<DriverDispatchService> logger, ICustomerTripEvents? customerEvents = null, HostTripOutbox? hostTripOutbox = null)
 {
     private DispatchOptions Options => settings.Value;
     public static bool Active(DispatchTripStatus status) => status is DispatchTripStatus.Assigned or DispatchTripStatus.Arrived or DispatchTripStatus.InProgress;
@@ -165,6 +165,7 @@ public sealed class DriverDispatchService(AppDbContext db, IDriverRepository dri
                 assignment.Status = TripAssignmentStatus.Completed; assignment.EndedAt = now; trip.Status = target; trip.EndedAt = now;
                 CustomerCashPayment.ConfirmOnCompletion(trip, now);
                 await wallet.PostAsync(driverId, trip, now, ct);
+                if(hostTripOutbox is not null)await hostTripOutbox.EnqueueCompletionAsync(trip,now,ct);
             }
             if (target == DispatchTripStatus.Cancelled)
             {
