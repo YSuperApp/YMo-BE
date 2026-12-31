@@ -50,5 +50,12 @@ jobs:
       - name: Verify isolated transactional outbox and existing trip regression
         run: >-
           dotnet test tests/YMo.Driver.Tests/YMo.Driver.Tests.csproj --configuration Release
-          --filter "FullyQualifiedName~HostNotificationOutboxTests|FullyQualifiedName~CashConfirmationAndReceiptAreAtomicOwnerScopedAndIdempotent|FullyQualifiedName~FailedWalletPostingRollsBackCashConfirmationAndAllowsRetry|FullyQualifiedName~YMo.Driver.Tests.DispatchServiceTests"
+          --filter "FullyQualifiedName~HostNotificationMigrationTests|FullyQualifiedName~HostNotificationOutboxTests|FullyQualifiedName~CashConfirmationAndReceiptAreAtomicOwnerScopedAndIdempotent|FullyQualifiedName~FailedWalletPostingRollsBackCashConfirmationAndAllowsRetry|FullyQualifiedName~YMo.Driver.Tests.DispatchServiceTests"
           --logger "console;verbosity=normal"
+      - name: Publish exact isolated migration SQL
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-notification-migration-${{ github.sha }}
+          path: artifacts/phase06-host-notification/
+          if-no-files-found: error
+          retention-days: 7
