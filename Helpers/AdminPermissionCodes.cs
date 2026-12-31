@@ -10,8 +10,10 @@ public static class AdminPermissionCodes
     public const string DriversReview = "drivers.review";
     public const string DriverNotificationsSend = "drivers.notifications.send";
     public const string ConsultationsManage = "consultations.manage";
+    public const string SupportManage = "support.manage";
+    public const string ComplaintsManage = "complaints.manage";
 
     public static IReadOnlyList<string> All { get; } = Array.AsReadOnly(new[] {
-        DriversView, DriversOfficeRegister, DriverDocumentsReview, DriverVehiclesReview, DriversReview, DriverNotificationsSend, ConsultationsManage
+        DriversView, DriversOfficeRegister, DriverDocumentsReview, DriverVehiclesReview, DriversReview, DriverNotificationsSend, ConsultationsManage, SupportManage, ComplaintsManage
     });
 }

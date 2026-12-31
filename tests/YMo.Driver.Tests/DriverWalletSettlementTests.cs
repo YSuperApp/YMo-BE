@@ -105,9 +105,9 @@ public sealed class DriverWalletSettlementTests(PostgresFixture postgres) : ICla
         await h.Run(s => s.TransitionAsync(driver, trip, DispatchTripStatus.Completed, default));
         await using var db = postgres.Context();
         var incomeId = Guid.Parse("ffffffff-ffff-4fff-8fff-ffffffffffff");
-        var feeId = Guid.Parse("00000000-0000-4000-8000-000000000001");
+        // The system ledger now references the fee ID. Change only the income ID:
+        // its maximal UUID still proves that ordering uses Sequence, not UUID.
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"DriverWalletTransaction\" SET \"Id\" = {incomeId} WHERE \"TripId\" = {trip} AND \"Type\" = 1");
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"DriverWalletTransaction\" SET \"Id\" = {feeId} WHERE \"TripId\" = {trip} AND \"Type\" = 2");
         var page = await new DriverWalletService(new DriverWalletRepository(db)).HistoryAsync(driver, new(), default);
         Assert.Equal(2, page.Items.Count); Assert.Equal(DriverWalletTransactionType.PlatformFee, page.Items[0].Type);
         Assert.Equal("-10000", page.Items[0].BalanceChange); Assert.Equal("85000", page.Items[0].BalanceAfter);

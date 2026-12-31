@@ -61,6 +61,8 @@ builder.Services.AddScoped<AdminTripsService>();
 builder.Services.AddScoped<AdminWithdrawalService>();
 builder.Services.AddScoped<AdminWithdrawalProcessingService>();
 builder.Services.AddScoped<DriverConsultationService>();
+builder.Services.AddScoped<AdminServiceRequestService>();
+builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerServiceRequestService>();
 builder.Services.AddScoped<PlatformFeeService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();
 builder.Services.AddScoped<AdminDriverDetailsService>();
@@ -99,6 +101,8 @@ builder.Services.AddHttpClient<CloudinaryDriverFileStorage>(http => http.Timeout
 builder.Services.AddScoped<IDriverFileStorage>(sp => storageProvider.Equals("Cloudinary", StringComparison.OrdinalIgnoreCase)
     ? sp.GetRequiredService<CloudinaryDriverFileStorage>() : sp.GetRequiredService<LocalDriverFileStorage>());
 builder.Services.AddScoped<DriverFileUploadService>();
+builder.Services.AddHttpClient<IServiceRequestFileStorage,ServiceRequestFileStorage>(http=>http.Timeout=TimeSpan.FromSeconds(60))
+    .ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false}).RemoveAllLoggers();
 builder.Services.AddScoped<DriverFileCloudMigration>();
 builder.Services.AddScoped<DriverDemoSeeder>();
 builder.Services.AddSingleton<IDriverVerificationStore, DriverVerificationStore>();

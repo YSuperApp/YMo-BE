@@ -6,6 +6,10 @@ namespace YMo_BE.Data;
 
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<SystemWallet> SystemWallets => Set<SystemWallet>();
+    public DbSet<SystemWalletTransaction> SystemWalletTransactions => Set<SystemWalletTransaction>();
+    public DbSet<TripPayment> TripPayments => Set<TripPayment>();
+    public DbSet<ServiceRequest> ServiceRequests => Set<ServiceRequest>();
     public DbSet<DriverConsultationRequest> DriverConsultationRequests => Set<DriverConsultationRequest>();
     public DbSet<PlatformFeePolicy> PlatformFeePolicies => Set<PlatformFeePolicy>();
     public DbSet<AdminAccount> AdminAccounts => Set<AdminAccount>();
