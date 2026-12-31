@@ -24,6 +24,7 @@ public sealed class ServiceRequestRulesTests
     [Fact] public void TopicAndContentAreValidatedWithoutSeparateTopicTable()
     {
         var row=Valid();row.Content="abcd";Assert.ThrowsAny<Exception>(()=>ServiceRequestRules.Validate(row));
+        row.Content="😊😊a";Assert.ThrowsAny<Exception>(()=>ServiceRequestRules.Validate(row));
         row.Content=new string('a',1001);Assert.ThrowsAny<Exception>(()=>ServiceRequestRules.Validate(row));
         row.Content="Valid content";row.Topic="";Assert.ThrowsAny<Exception>(()=>ServiceRequestRules.Validate(row));
         row.Topic="driver";row.SenderType="customer";ServiceRequestRules.Validate(row);

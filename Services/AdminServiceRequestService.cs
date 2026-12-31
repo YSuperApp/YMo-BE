@@ -57,6 +57,13 @@ public sealed class AdminServiceRequestService(AppDbContext db,TimeProvider cloc
         var candidates=await db.AdminAccounts.AsNoTracking().Include(x=>x.Profile).Include(x=>x.Role).ThenInclude(x=>x!.Department).Where(x=>x.Status==AdminAccountStatus.Active).ToListAsync(ct);
         return candidates.Where(x=>x.Profile!=null&&(x.IsSuperAdmin&&x.RoleId==null||!x.IsSuperAdmin&&x.Role is {IsActive:true,Department.IsActive:true}&&x.Role.Permissions.Contains(permission))).Select(x=>new ServiceRequestAssignee(x.Id,x.Profile.FullName)).OrderBy(x=>x.Name).ToList();
     }
+    public async Task<string> AttachmentKeyAsync(string type,Guid id,int index,CancellationToken ct)
+    {
+        ServiceRequestRules.ValidateType(type);
+        var files=await db.ServiceRequests.AsNoTracking().Where(x=>x.Id==id&&x.RequestType==type).Select(x=>x.Attachments).SingleOrDefaultAsync(ct);
+        if(files.ValueKind!=JsonValueKind.Array||index<0||index>=files.GetArrayLength()||files[index].ValueKind!=JsonValueKind.Object||!files[index].TryGetProperty("storageKey",out var key)||key.ValueKind!=JsonValueKind.String)throw Missing();
+        ServiceRequestFiles.ContentType(id,key.GetString()!);return key.GetString()!;
+    }
     private async Task<ServiceRequest> LockAsync(string type,Guid id,CancellationToken ct)=>await db.ServiceRequests.FromSqlInterpolated($"""SELECT * FROM "ServiceRequests" WHERE "Id"={id} AND "RequestType"={type} FOR UPDATE""").SingleOrDefaultAsync(ct)??throw Missing();
     private void Audit(ServiceRequest row,Guid actor,string action,object old,DateTimeOffset now)=>db.AdminAuditLogs.Add(new(){AdminAccountId=actor,Action=action,EntityType=Entity,EntityId=row.Id.ToString(),OldData=JsonSerializer.SerializeToElement(old),NewData=JsonSerializer.SerializeToElement(new{row.Status,row.AssignedAdminId,row.Version}),Description=row.Resolution,CreatedAt=now});
     public async Task<ServiceRequestDetail> ClaimAsync(string type,Guid id,Guid actor,ClaimServiceRequest input,CancellationToken ct)

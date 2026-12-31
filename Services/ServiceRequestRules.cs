@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 using YMo_BE.Entities;
 using YMo_BE.Helpers;
@@ -13,7 +14,7 @@ public static class ServiceRequestRules
     public static void Validate(ServiceRequest row)
     {
         ValidateType(row.RequestType);
-        if(row.Id==Guid.Empty||!ValidText(row.Topic,50,true)||!ValidText(row.Content,1000,true)||row.Content.Trim().Length<5)throw Invalid();
+        if(row.Id==Guid.Empty||!ValidText(row.Topic,50,true)||!ValidText(row.Content,1000,true)||row.Content.Trim().EnumerateRunes().Count()<5)throw Invalid();
         var customer=row.SenderType=="customer"&&ValidText(row.CustomerIssuer,256,true)&&ValidText(row.CustomerSubject,256,true)&&row.DriverId is null;
         var driver=row.SenderType=="driver"&&row.DriverId.HasValue&&row.DriverId!=Guid.Empty&&row.CustomerIssuer is null&&row.CustomerSubject is null;
         if(!customer&&!driver)throw Invalid();
