@@ -128,3 +128,7 @@ examples/
 !/tests/YMo.Driver.Tests/CustomerServiceRequestFileTests.cs
 !/tests/YMo.Driver.Tests/CustomerServiceRequestTests.cs
 !/docs/specs/customer-service-request-intake.md
+!/docs/specs/system-wallet.md
+!/docs/handoffs/system-wallet.md
+!/tests/YMo.Driver.Tests/SystemWalletTests.cs
+!/tests/YMo.Driver.Tests/SystemWalletMigrationTests.cs

@@ -1859,6 +1859,245 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.SystemWallet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Balance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal>("TripHeldBalance")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("SystemWallet", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SystemWallet_Balances", "\"Balance\" >= 0 AND \"TripHeldBalance\" >= 0");
+
+                            t.HasCheckConstraint("CK_SystemWallet_Code", "\"Code\" = 'SYSTEM_VND'");
+
+                            t.HasCheckConstraint("CK_SystemWallet_Times", "\"UpdatedAt\" >= \"CreatedAt\"");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("aa000000-0000-0000-0000-000000000001"),
+                            Balance = 0m,
+                            Code = "SYSTEM_VND",
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 31, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            TripHeldBalance = 0m,
+                            UpdatedAt = new DateTimeOffset(new DateTime(2026, 12, 31, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0))
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.SystemWalletTransaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<decimal>("BalanceChange")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("DriverWalletTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid?>("ReversalOfId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Sequence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<decimal>("TripHeldBalanceAfter")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<decimal>("TripHeldChange")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TripPaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DriverWalletTransactionId")
+                        .IsUnique()
+                        .HasFilter("\"DriverWalletTransactionId\" IS NOT NULL");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("ReversalOfId")
+                        .IsUnique()
+                        .HasFilter("\"ReversalOfId\" IS NOT NULL");
+
+                    b.HasIndex("Sequence")
+                        .IsUnique();
+
+                    b.HasIndex("TripId", "Type")
+                        .IsUnique()
+                        .HasFilter("\"Type\" = 3");
+
+                    b.HasIndex("TripPaymentId", "TripId");
+
+                    b.HasIndex("Type", "Sequence");
+
+                    b.HasIndex("WalletId", "Sequence");
+
+                    b.ToTable("SystemWalletTransaction", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SystemWalletTransaction_Required", "length(btrim(\"IdempotencyKey\")) > 0 AND length(btrim(\"Description\")) > 0");
+
+                            t.HasCheckConstraint("CK_SystemWalletTransaction_Type", "(\"Type\" = 1 AND \"BalanceChange\" = 0 AND \"TripHeldChange\" > 0 AND \"TripPaymentId\" IS NOT NULL AND \"DriverWalletTransactionId\" IS NULL AND \"ReversalOfId\" IS NULL) OR (\"Type\" = 2 AND \"BalanceChange\" = 0 AND \"TripHeldChange\" < 0 AND \"TripPaymentId\" IS NOT NULL AND \"DriverWalletTransactionId\" IS NOT NULL AND \"ReversalOfId\" IS NULL) OR (\"Type\" = 3 AND \"BalanceChange\" > 0 AND \"TripHeldChange\" = 0 AND \"DriverWalletTransactionId\" IS NOT NULL AND \"ReversalOfId\" IS NULL) OR (\"Type\" = 4 AND \"BalanceChange\" = 0 AND \"TripHeldChange\" < 0 AND \"TripPaymentId\" IS NOT NULL AND \"DriverWalletTransactionId\" IS NULL AND \"ReversalOfId\" IS NULL) OR (\"Type\" = 5 AND \"ReversalOfId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_SystemWalletTransaction_Values", "\"Type\" BETWEEN 1 AND 5 AND \"BalanceAfter\" >= 0 AND \"TripHeldBalanceAfter\" >= 0 AND (\"BalanceChange\" <> 0 OR \"TripHeldChange\" <> 0)");
+                        });
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.TripPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18)
+                        .HasColumnType("numeric(18,0)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("FundsStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("OrderCode")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PaymentStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("ProviderTransactionId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RefundReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("RefundedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TripId")
+                        .IsUnique()
+                        .HasFilter("\"PaymentStatus\" = 1");
+
+                    b.HasIndex("FundsStatus", "CreatedAt");
+
+                    b.HasIndex("Provider", "OrderCode")
+                        .IsUnique();
+
+                    b.HasIndex("Provider", "ProviderTransactionId")
+                        .IsUnique()
+                        .HasFilter("\"ProviderTransactionId\" IS NOT NULL");
+
+                    b.ToTable("TripPayment", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TripPayment_Closure", "(\"FundsStatus\" = 2) = (\"SettledAt\" IS NOT NULL) AND (\"FundsStatus\" = 4) = (\"RefundedAt\" IS NOT NULL) AND (\"FundsStatus\" <> 4 OR length(btrim(coalesce(\"RefundReference\", ''))) > 0)");
+
+                            t.HasCheckConstraint("CK_TripPayment_Funds", "(\"PaymentStatus\" = 1 AND \"PaidAt\" IS NOT NULL AND \"FundsStatus\" BETWEEN 1 AND 4) OR (\"PaymentStatus\" <> 1 AND \"PaidAt\" IS NULL AND \"FundsStatus\" = 0)");
+
+                            t.HasCheckConstraint("CK_TripPayment_Times", "\"UpdatedAt\" >= \"CreatedAt\" AND (\"PaidAt\" IS NULL OR \"PaidAt\" >= \"CreatedAt\") AND (\"SettledAt\" IS NULL OR \"SettledAt\" >= \"PaidAt\") AND (\"RefundedAt\" IS NULL OR \"RefundedAt\" >= \"PaidAt\")");
+
+                            t.HasCheckConstraint("CK_TripPayment_Values", "\"Amount\" > 0 AND \"PaymentStatus\" BETWEEN 0 AND 3 AND \"FundsStatus\" BETWEEN 0 AND 4 AND length(btrim(\"Provider\")) > 0 AND length(btrim(\"OrderCode\")) > 0");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Dispatch.TripAssignment", b =>
                 {
                     b.HasOne("YMo_BE.Entities.DriverProfile", null)
@@ -2196,6 +2435,46 @@ namespace YMo_BE.Migrations
                     b.Navigation("Driver");
 
                     b.Navigation("Trip");
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.SystemWalletTransaction", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.DriverWalletTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("DriverWalletTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Entities.SystemWalletTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("ReversalOfId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Entities.SystemWallet", null)
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("YMo_BE.Entities.TripPayment", null)
+                        .WithMany()
+                        .HasForeignKey("TripPaymentId", "TripId")
+                        .HasPrincipalKey("Id", "TripId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.TripPayment", b =>
+                {
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", null)
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>

@@ -51,7 +51,7 @@ public sealed class TripSchemaDatabaseTests(PostgresFixture postgres) : IClassFi
         Assert.Equal(TripAcceptanceType.Manual, completed.AcceptanceType);
         Assert.Equal(DispatchPayment.Online, stored.Fare!.PaymentMethod);
         Assert.Equal(TripPaymentStatus.Paid, stored.Fare.PaymentStatus);
-        Assert.Equal(100000m, stored.Fare.FareAmount); Assert.Null(stored.Fare.SettledAt);
+        Assert.Equal(100000m, stored.Fare.FareAmount); Assert.NotNull(stored.Fare.SettledAt);
         Assert.Equal(1, await db.TripFares.CountAsync(x => x.TripId == trip.Id));
         var paidDriverWallet = await db.DriverWallets.SingleAsync(x => x.DriverId == second.DriverId);
         Assert.Equal(75000m, paidDriverWallet.Balance);
