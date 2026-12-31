@@ -1756,6 +1756,109 @@ namespace YMo_BE.Migrations
                         });
                 });
 
+            modelBuilder.Entity("YMo_BE.Entities.ServiceRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssignedAdminId")
+                        .HasColumnType("uuid");
+
+                    b.Property<JsonElement>("Attachments")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomerIssuer")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<string>("CustomerSubject")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .UseCollation("C");
+
+                    b.Property<Guid?>("DriverId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Resolution")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SenderType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid?>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedAdminId");
+
+                    b.HasIndex("DriverId");
+
+                    b.HasIndex("TripId");
+
+                    b.HasIndex("CustomerIssuer", "CustomerSubject", "CreatedAt");
+
+                    b.HasIndex("RequestType", "Status", "CreatedAt");
+
+                    b.HasIndex("SenderType", "DriverId", "CreatedAt");
+
+                    b.ToTable("ServiceRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ServiceRequests_Attachments", "CASE WHEN jsonb_typeof(\"Attachments\")='array' THEN jsonb_array_length(\"Attachments\")<=3 ELSE false END");
+
+                            t.HasCheckConstraint("CK_ServiceRequests_Content", "length(btrim(\"Content\")) BETWEEN 5 AND 1000 AND length(btrim(\"Topic\"))>0");
+
+                            t.HasCheckConstraint("CK_ServiceRequests_Sender", "(\"SenderType\"='customer' AND length(btrim(\"CustomerIssuer\"))>0 AND length(btrim(\"CustomerSubject\"))>0 AND \"CustomerIssuer\" IS NOT NULL AND \"CustomerSubject\" IS NOT NULL AND \"DriverId\" IS NULL) OR (\"SenderType\"='driver' AND \"DriverId\" IS NOT NULL AND \"CustomerIssuer\" IS NULL AND \"CustomerSubject\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_ServiceRequests_State", "(\"Status\"='pending' AND \"AssignedAdminId\" IS NULL AND \"ResolvedAt\" IS NULL) OR (\"Status\"='processing' AND \"AssignedAdminId\" IS NOT NULL AND \"ResolvedAt\" IS NULL) OR (\"Status\" IN ('resolved','rejected') AND \"AssignedAdminId\" IS NOT NULL AND \"ResolvedAt\" IS NOT NULL AND length(btrim(\"Resolution\"))>0)");
+
+                            t.HasCheckConstraint("CK_ServiceRequests_Type", "\"RequestType\" IN ('support','complaint')");
+
+                            t.HasCheckConstraint("CK_ServiceRequests_Version", "\"Version\">0 AND \"UpdatedAt\">=\"CreatedAt\" AND (\"ResolvedAt\" IS NULL OR \"ResolvedAt\">=\"CreatedAt\")");
+                        });
+                });
+
             modelBuilder.Entity("YMo_BE.Dispatch.TripAssignment", b =>
                 {
                     b.HasOne("YMo_BE.Entities.DriverProfile", null)
@@ -2069,6 +2172,30 @@ namespace YMo_BE.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("CreatedByAdmin");
+                });
+
+            modelBuilder.Entity("YMo_BE.Entities.ServiceRequest", b =>
+                {
+                    b.HasOne("YMo_BE.Entities.AdminAccount", "AssignedAdmin")
+                        .WithMany()
+                        .HasForeignKey("AssignedAdminId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Entities.DriverProfile", "Driver")
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("YMo_BE.Dispatch.DispatchTrip", "Trip")
+                        .WithMany()
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AssignedAdmin");
+
+                    b.Navigation("Driver");
+
+                    b.Navigation("Trip");
                 });
 
             modelBuilder.Entity("YMo_BE.Dispatch.DispatchTrip", b =>

@@ -121,3 +121,7 @@ examples/
 !/docs/handoffs/admin-driver-office-registration.md
 !/docs/specs/driver-beneficiary-bank.md
 !/docs/handoffs/driver-beneficiary-bank.md
+!/tests/YMo.Driver.Tests/ServiceRequestRulesTests.cs
+!/tests/YMo.Driver.Tests/ServiceRequestTests.cs
+!/docs/specs/service-requests.md
+!/docs/handoffs/service-requests.md

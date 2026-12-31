@@ -61,6 +61,7 @@ builder.Services.AddScoped<AdminTripsService>();
 builder.Services.AddScoped<AdminWithdrawalService>();
 builder.Services.AddScoped<AdminWithdrawalProcessingService>();
 builder.Services.AddScoped<DriverConsultationService>();
+builder.Services.AddScoped<AdminServiceRequestService>();
 builder.Services.AddScoped<PlatformFeeService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();
 builder.Services.AddScoped<AdminDriverDetailsService>();
