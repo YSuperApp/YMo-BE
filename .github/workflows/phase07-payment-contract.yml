@@ -1,0 +1,22 @@
+name: Phase 07 host payment contract
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'Services/Customers/HostPaymentContract.cs'
+      - 'tests/YMo.Driver.Tests/HostPaymentContractTests.cs'
+      - '.github/workflows/phase07-payment-contract.yml'
+permissions:
+  contents: read
+jobs:
+  verify-payment-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet test tests/YMo.Driver.Tests/YMo.Driver.Tests.csproj --configuration Release --filter FullyQualifiedName~HostPaymentContractTests --logger "console;verbosity=normal"
