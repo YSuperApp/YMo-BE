@@ -1,0 +1,25 @@
+name: D012 candidate isolated verification
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - 'Helpers/CustomerHostSso.cs'
+      - 'Helpers/CustomerAuthentication.cs'
+      - 'Helpers/CustomerIdentity.cs'
+      - 'tests/CustomerHostSsoVerification/**'
+permissions:
+  contents: read
+jobs:
+  verify-d012:
+    if: github.head_ref == 'phase04/d012-host-introspection-draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build YMo-BE.csproj --configuration Release
+      - run: dotnet run --project tests/CustomerHostSsoVerification/CustomerHostSsoVerification.csproj --configuration Release

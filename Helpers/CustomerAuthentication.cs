@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
@@ -48,8 +49,17 @@ public static class CustomerAuthentication
                 return Task.CompletedTask;
             } };
         });
+        var host = CustomerHostSettings.Load(configuration);
+        if (host is not null)
+        {
+            services.AddSingleton(host);
+            services.AddHttpClient<CustomerHostClient>(http => http.Timeout = TimeSpan.FromSeconds(8))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false })
+                .RedactLoggedHeaders(new[] { "Authorization" });
+            services.AddAuthentication().AddScheme<AuthenticationSchemeOptions,CustomerHostHandler>(CustomerHostSettings.Scheme,_=>{});
+        }
         services.AddAuthorization(options => options.AddPolicy(Policy, policy =>
-            policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser()
+            policy.AddAuthenticationSchemes(host is null ? new[] { Scheme } : new[] { Scheme, CustomerHostSettings.Scheme }).RequireAuthenticatedUser()
                 .RequireRole("Customer").RequireAssertion(context => CustomerIdentity.TryRead(context.User, out _))));
         return services;
     }
