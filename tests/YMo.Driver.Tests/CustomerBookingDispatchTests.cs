@@ -16,6 +16,70 @@ namespace YMo.Driver.Tests;
 
 public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
 {
+    // G5 fixture: the real booking, dispatch, and receipt services use only the disposable CI database.
+    [Fact]
+    public async Task Phase05IsolatedDriverBookingReceiptAndHistory()
+    {
+        var dbSettings = new Npgsql.NpgsqlConnectionStringBuilder(postgres.ConnectionString);
+        Assert.Equal("127.0.0.1", dbSettings.Host);
+        Assert.StartsWith("ymo_driver_test_", dbSettings.Database);
+        var h = new DispatchTestHarness(postgres);
+        var driver = await h.Online();
+        var owner = new CustomerIdentity(CustomerHostSettings.Issuer, Guid.NewGuid().ToString("D"));
+        var other = new CustomerIdentity(owner.Issuer, Guid.NewGuid().ToString("D"));
+        var wrongIssuer = new CustomerIdentity("https://example.invalid/", owner.Subject);
+        var tokens = new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db = postgres.Context();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
+            ["CustomerBookings:Enabled"] = "true" }).Build();
+        var tracking = new CustomerTripTrackingReader(db,h.Presence,Options.Create(h.Settings),h.Sessions.Clock);
+        var service = new CustomerBookingService(db,tokens,new(),Options.Create(h.Settings),h.Sessions.Clock,
+            new DevEnvironment(),config,new DispatchBookingService(db,new(),h.Sessions.Clock,Options.Create(h.Settings),
+                h.Events,h.Inbox,h.Sessions.Service(db)),tracking);
+        var input = Input(tokens,owner);
+        foreach (var stranger in new[] {other,wrongIssuer})
+            Assert.Equal("QUOTE_INVALID_OR_EXPIRED",
+                (await Assert.ThrowsAsync<BusinessException>(()=>service.CreateAsync(stranger,input,default))).Code);
+        var trip = await service.CreateAsync(owner,input,default);
+        Assert.Equal("searching",trip.Status);
+        Assert.Equal("pending",trip.PaymentStatus);
+        Assert.Null(trip.Receipt);
+        Assert.Equal(trip.Id,(await service.CreateAsync(owner,input,default)).Id);
+        Assert.Equal(1,await db.DispatchTrips.CountAsync(t=>t.CustomerIssuer==owner.Issuer&&t.CustomerSubject==owner.Subject));
+        Assert.NotNull(await h.Run(s=>s.TryOfferAsync(trip.Id,new(driver.DriverId,120,700),default)));
+        Assert.Equal(trip.Id,(await h.Run(s=>s.StateAsync(driver.DriverId,default))).Offer?.Id);
+        await h.Run(s=>s.AcceptAsync(driver.DriverId,trip.Id,default));
+        var sample = h.Presence.Values[driver.DriverId];
+        h.Presence.Values[driver.DriverId] = sample with {Available=false};
+        var assigned = await service.GetAsync(owner,trip.Id,default);
+        Assert.Equal("assigned",assigned.Status);
+        Assert.Equal(sample.Latitude,assigned.Tracking!.DriverPosition!.Latitude);
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Arrived,default));
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.InProgress,default));
+        Assert.Equal("pending",(await service.GetAsync(owner,trip.Id,default)).PaymentStatus);
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Completed,default));
+        await h.Run(s=>s.TransitionAsync(driver.DriverId,trip.Id,DispatchTripStatus.Completed,default));
+        var result = await service.GetAsync(owner,trip.Id,default);
+        Assert.Equal("completed",result.Status);
+        Assert.Equal("paid",result.PaymentStatus);
+        Assert.Equal(12000,result.Amount);
+        Assert.NotNull(result.Receipt);
+        Assert.Equal(result.Receipt.CompletedAt,result.Receipt.PaidAt);
+        Assert.NotNull(result.Receipt.Driver);
+        Assert.Null(result.Tracking);
+        Assert.Equal(trip.Id,Assert.Single((await service.HistoryAsync(owner,50,null,default)).Items).Id);
+        Assert.Equal("paid",(await service.HistoryDetailAsync(owner,trip.Id,default)).Trip.PaymentStatus);
+        Assert.Null((await service.ActiveAsync(owner,default)).Trip);
+        foreach (var stranger in new[] {other,wrongIssuer})
+        {
+            Assert.Empty((await service.HistoryAsync(stranger,50,null,default)).Items);
+            Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.GetAsync(stranger,trip.Id,default))).StatusCode);
+            Assert.Equal(404,(await Assert.ThrowsAsync<BusinessException>(()=>service.HistoryDetailAsync(stranger,trip.Id,default))).StatusCode);
+        }
+        var ledger = await db.DriverWalletTransactions.AsNoTracking().Where(x=>x.TripId==trip.Id).ToListAsync();
+        Assert.Equal(DriverWalletTransactionType.PlatformFee,Assert.Single(ledger).Type);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
