@@ -8,7 +8,7 @@ public sealed record CustomerIdentity(string Issuer, string Subject)
     public static bool TryRead(ClaimsPrincipal principal, out CustomerIdentity? customer)
     {
         customer = null;
-        var identities = principal.Identities.Where(i => i.IsAuthenticated && i.AuthenticationType == CustomerAuthentication.Scheme).ToArray();
+        var identities = principal.Identities.Where(i => i.IsAuthenticated && (i.AuthenticationType == CustomerAuthentication.Scheme || i.AuthenticationType == CustomerHostSettings.Scheme)).ToArray();
         if (identities.Length != 1) return false;
         var identity = identities[0];
         var roles = identity.FindAll("role").Select(c => c.Value).ToArray();
@@ -16,6 +16,8 @@ public sealed record CustomerIdentity(string Issuer, string Subject)
         var subjects = identity.FindAll("sub").Select(c => c.Value).ToArray();
         if (roles.Length != 1 || roles[0] != "Customer" || issuers.Length != 1 || subjects.Length != 1 ||
             !Valid(issuers[0]) || !Valid(subjects[0])) return false;
+        if (identity.AuthenticationType == CustomerHostSettings.Scheme &&
+            (issuers[0] != CustomerHostSettings.Issuer || !CustomerHostSettings.Subject(subjects[0]))) return false;
         customer = new(issuers[0], subjects[0]);
         return true;
     }
