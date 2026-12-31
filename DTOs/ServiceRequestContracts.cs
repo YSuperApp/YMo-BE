@@ -17,9 +17,9 @@ public sealed class ClaimServiceRequest { public string ExpectedVersion { get; s
 public sealed class UpdateServiceRequest
 {
     public string ExpectedVersion { get; set; }="";
-    public string Status { get; set; }="processing";
+    public string Status { get; set; }="resolved";
     public string Resolution { get; set; }="";
-    public Guid AssignedAdminId { get; set; }
+    public Guid? AssignedAdminId { get; set; }
 }
 public sealed record ServiceRequestRow(Guid Id,string RequestType,string SenderType,string SenderName,Guid? TripId,string? TripCode,string Topic,string Status,Guid? AssignedAdminId,string? AssignedAdminName,string Version,DateTimeOffset CreatedAt,DateTimeOffset UpdatedAt,DateTimeOffset? ResolvedAt);
 public sealed record ServiceRequestHistory(string Action,string ActorName,string? Note,DateTimeOffset CreatedAt);

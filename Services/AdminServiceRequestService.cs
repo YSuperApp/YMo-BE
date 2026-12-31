@@ -78,14 +78,13 @@ public sealed class AdminServiceRequestService(AppDbContext db,TimeProvider cloc
     public async Task<ServiceRequestDetail> UpdateAsync(string type,Guid id,Guid actor,UpdateServiceRequest input,CancellationToken ct)
     {
         ServiceRequestRules.ValidateType(type);var version=Version(input.ExpectedVersion);
-        if(input.Status is not ("processing" or "resolved" or "rejected")||!ServiceRequestRules.ValidText(input.Resolution,2000,input.Status!="processing")||input.AssignedAdminId==Guid.Empty)throw ServiceRequestRules.Invalid();
-        if(!(await AssigneesAsync(type,ct)).Any(x=>x.Id==input.AssignedAdminId))throw new BusinessException("SERVICE_REQUEST_ASSIGNEE_INVALID","Nhân viên được phân công chưa có quyền xử lý yêu cầu này.",400);
+        if(input.Status!="resolved"||!ServiceRequestRules.ValidText(input.Resolution,2000,true))throw new BusinessException("SERVICE_REQUEST_RESOLUTION_REQUIRED","Vui lòng nhập nội dung xử lý, tối đa 2.000 ký tự, để xác nhận đã xử lý.",400);
         db.ChangeTracker.Clear();await using var tx=await db.Database.BeginTransactionAsync(ct);var row=await LockAsync(type,id,ct);
         if(row.Version!=version||row.Status!="processing"||row.AssignedAdminId!=actor)throw Conflict();
-        if(input.Status!="processing"&&input.AssignedAdminId!=actor)throw ServiceRequestRules.Invalid();
+        if(input.AssignedAdminId.HasValue&&input.AssignedAdminId!=row.AssignedAdminId)throw ServiceRequestRules.Invalid();
         var old=new{row.Status,row.AssignedAdminId,row.Version};var now=new[]{clock.GetUtcNow(),row.UpdatedAt}.Max();
-        row.Status=input.Status;row.Resolution=input.Resolution.Trim();row.AssignedAdminId=input.AssignedAdminId;row.UpdatedAt=now;row.Version++;row.ResolvedAt=input.Status=="processing"?null:now;
-        Audit(row,actor,input.AssignedAdminId!=actor?"service-request.reassigned":$"service-request.{input.Status}",old,now);
+        row.Status="resolved";row.Resolution=input.Resolution.Trim();row.UpdatedAt=now;row.Version++;row.ResolvedAt=now;
+        Audit(row,actor,"service-request.resolved",old,now);
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);return await GetAsync(type,id,ct);
     }
 }

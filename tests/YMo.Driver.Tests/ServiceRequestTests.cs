@@ -50,14 +50,15 @@ public sealed class ServiceRequestTests(PostgresFixture postgres):IClassFixture<
         var done=await service.UpdateAsync("complaint",row.Id,owner,input,default);Assert.Equal("resolved",done.Request.Status);Assert.NotNull(done.Request.ResolvedAt);Assert.Equal(2,done.History.Count);
         Assert.Equal(409,(await Assert.ThrowsAsync<BusinessException>(()=>service.UpdateAsync("complaint",row.Id,owner,input,default))).StatusCode);
     }
-    [Fact] public async Task ReassignmentAndRejectionRequireAuthorizedHandlerAndReason()
+    [Fact] public async Task CompletionRequiresContentAndDisallowsManualAssignmentOrOtherTransitions()
     {
         var row=await Seed("support");var a=await Actor();var b=await Actor();await using var db=postgres.Context();var service=new AdminServiceRequestService(db,TimeProvider.System);
         var claimed=await service.ClaimAsync("support",row.Id,a,new(){ExpectedVersion="1"},default);
         Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=claimed.Request.Version,AssignedAdminId=a,Status="rejected",Resolution=" "},default))).StatusCode);
-        var reassigned=await service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=claimed.Request.Version,AssignedAdminId=b,Resolution="Nhờ bộ phận phụ trách kiểm tra."},default);Assert.Equal(b,reassigned.Request.AssignedAdminId);
-        Assert.Equal(409,(await Assert.ThrowsAsync<BusinessException>(()=>service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=reassigned.Request.Version,AssignedAdminId=a},default))).StatusCode);
-        var rejected=await service.UpdateAsync("support",row.Id,b,new(){ExpectedVersion=reassigned.Request.Version,AssignedAdminId=b,Status="rejected",Resolution="Yêu cầu không thuộc chuyến đi này."},default);Assert.Equal("rejected",rejected.Request.Status);
+        Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=claimed.Request.Version,AssignedAdminId=b,Status="resolved",Resolution="Nội dung xử lý hợp lệ."},default))).StatusCode);
+        Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=claimed.Request.Version,Status="processing",Resolution="Chỉ lưu ghi chú."},default))).StatusCode);
+        Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=claimed.Request.Version,Status="resolved",Resolution=" "},default))).StatusCode);
+        var resolved=await service.UpdateAsync("support",row.Id,a,new(){ExpectedVersion=claimed.Request.Version,Resolution="Đã kiểm tra và hỗ trợ khách hàng."},default);Assert.Equal("resolved",resolved.Request.Status);Assert.Equal(a,resolved.Request.AssignedAdminId);Assert.Equal("Đã kiểm tra và hỗ trợ khách hàng.",resolved.Resolution);
     }
     [Fact] public async Task DatabaseRejectsInvalidOwnerAndAttachmentShape()
     {
