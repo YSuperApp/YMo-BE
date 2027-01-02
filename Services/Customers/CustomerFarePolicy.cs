@@ -44,9 +44,28 @@ public static class CustomerFarePolicy
     {
         // Do not overwrite or silently mix an existing tariff with the owner-approved one.
         if (active.Count == 0 && allowDevDefault) return new("available","approved-dev-default",Currency,Approved);
-        if (Matches(active,Approved))
-            return new("available","database",Currency,Approved);
+        if (IsValidSchedule(active))
+            return new("available","database",Currency,active);
         return new("unavailable",active.Count==0?"not-configured":"tariff-mismatch",Currency,[]);
+    }
+
+    public static bool IsValidSchedule(IReadOnlyList<CustomerFareTier>? tiers)
+    {
+        if(tiers is null||tiers.Count is <3 or >36||tiers.Any(x=>x is null||x.Vehicle is not ("motorcycle" or "car4" or "car7")||
+            x.FromDistanceMeters is <0 or >10000000||x.ToDistanceMeters is <=0 or >10000000||
+            x.PricePerKm is <=0 or >1000000||decimal.Truncate(x.PricePerKm)!=x.PricePerKm))return false;
+        foreach(var vehicle in new[]{"motorcycle","car4","car7"}) {
+            var bands=tiers.Where(x=>x.Vehicle==vehicle).OrderBy(x=>x.FromDistanceMeters).ToArray();
+            if(bands.Length is <1 or >12)return false;
+            var from=0;
+            for(var i=0;i<bands.Length;i++) {
+                var band=bands[i];
+                if(band.FromDistanceMeters!=from||(i==bands.Length-1)!=(band.ToDistanceMeters is null)||
+                    band.ToDistanceMeters is int to&&to<=from)return false;
+                from=band.ToDistanceMeters??from;
+            }
+        }
+        return true;
     }
 
     public static long Calculate(string service, int distanceMeters, CustomerFareSchedule schedule)
