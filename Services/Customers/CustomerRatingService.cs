@@ -8,15 +8,15 @@ using YMo_BE.Helpers;
 
 namespace YMo_BE.Services.Customers;
 
-public sealed class CustomerRatingService(AppDbContext db, TimeProvider clock, IHostEnvironment env, IConfiguration config)
+public sealed class CustomerRatingService(AppDbContext db, TimeProvider clock, IConfiguration config)
 {
     private static BusinessException Unavailable()=>new("RATING_UNAVAILABLE","Chức năng đánh giá chưa khả dụng.",503);
     private static BusinessException Missing()=>new("TRIP_NOT_FOUND","Không tìm thấy chuyến đi.",404);
     private static BusinessException Conflict(string code,string message)=>new(code,message,409);
     private static CustomerTripRatingResponse Response(CustomerTripRating rating)=>new(rating.Stars,rating.Comment,rating.CreatedAt);
-    private async Task<bool> EnabledAsync(CancellationToken ct)
+    private bool SubmissionsEnabled=>config.GetValue("CustomerRatings:Enabled",true);
+    private async Task<bool> SchemaReadyAsync(CancellationToken ct)
     {
-        if(!env.IsDevelopment()||!config.GetValue<bool>("CustomerBookings:Enabled")||!config.GetValue<bool>("CustomerRatings:Enabled")) return false;
         // Never make a receipt depend on a rating migration that has not been applied.
         try {return (await db.Database.GetAppliedMigrationsAsync(ct)).Contains(CustomerRatingInitialization.Migration);}
         catch(DbException) {return false;}
@@ -28,16 +28,25 @@ public sealed class CustomerRatingService(AppDbContext db, TimeProvider clock, I
 
     public async Task<(bool CanRate,CustomerTripRatingResponse? Rating)> ReadForReceiptAsync(DispatchTrip trip,TripAssignment? assignment,CancellationToken ct)
     {
-        if(!Eligible(trip,assignment)||!await EnabledAsync(ct))return (false,null);
+        if(!Eligible(trip,assignment)||!await SchemaReadyAsync(ct))return (false,null);
         try {
             var existing=await db.CustomerTripRatings.AsNoTracking().SingleOrDefaultAsync(x=>x.TripId==trip.Id,ct);
-            return existing is null?(true,null):(false,Response(existing));
+            return existing is null?(SubmissionsEnabled,null):(false,Response(existing));
         } catch(DbException) {return (false,null);}
+    }
+
+    public async Task<IReadOnlyDictionary<Guid,int>> ReadStarsAsync(Guid[] tripIds,CancellationToken ct)
+    {
+        if(tripIds.Length==0||!await SchemaReadyAsync(ct))return new Dictionary<Guid,int>();
+        try {
+            return await db.CustomerTripRatings.AsNoTracking().Where(x=>tripIds.Contains(x.TripId))
+                .ToDictionaryAsync(x=>x.TripId,x=>x.Stars,ct);
+        } catch(DbException) {return new Dictionary<Guid,int>();}
     }
 
     public async Task<CustomerTripRatingResponse> SubmitAsync(CustomerIdentity owner,Guid tripId,CreateCustomerRatingInput input,CancellationToken ct)
     {
-        if(!await EnabledAsync(ct))throw Unavailable();
+        if(!SubmissionsEnabled||!await SchemaReadyAsync(ct))throw Unavailable();
         var comment=string.IsNullOrWhiteSpace(input.Comment)?null:input.Comment.Trim();
         if(input.Stars is <1 or >5 || input.Comment?.Length>500 ||
             comment?.Any(c=>char.IsControl(c)&&c is not ('\n' or '\r' or '\t'))==true)

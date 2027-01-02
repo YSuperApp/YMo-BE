@@ -51,6 +51,8 @@ public sealed partial class CustomerBookingService
             .Select(t=>new { t.Id,t.TripCode,t.Status,t.SeatCount,t.PickupLabel,t.DestinationLabel,t.CreatedAt,t.DistanceMeters,
                 Amount=t.Fare==null?null:t.Fare.FareAmount,
                 Payment=t.Fare==null?(TripPaymentStatus?)null:t.Fare.PaymentStatus }).ToListAsync(ct);
+        var ratingStars=ratings is null?new Dictionary<Guid,int>():await ratings.ReadStarsAsync(rows.Take(limit)
+            .Where(r=>r.Status==DispatchTripStatus.Completed&&r.Payment==TripPaymentStatus.Paid).Select(r=>r.Id).ToArray(),ct);
         var items=rows.Take(limit).Select(r=>{
             if(r.Amount is not decimal amount||amount<=0||amount>10000000000m||r.Payment is null)
                 throw new BusinessException("BOOKING_DATA_UNAVAILABLE","Thông tin chuyến đi chưa đầy đủ.",503);
@@ -58,7 +60,7 @@ public sealed partial class CustomerBookingService
             var tripStatus=r.Status switch {DispatchTripStatus.Completed=>"completed",DispatchTripStatus.Cancelled=>"cancelled",DispatchTripStatus.Unmatched=>"unmatched",_=>throw InvalidHistory()};
             var payment=r.Payment switch {TripPaymentStatus.Paid=>"paid",TripPaymentStatus.Cancelled=>"cancelled",TripPaymentStatus.Failed=>"failed",_=>"pending"};
             return new CustomerHistoryItem(r.Id,r.TripCode,tripStatus,service,r.PickupLabel,r.DestinationLabel,checked((long)amount),
-                CustomerFarePolicy.Currency,payment,r.CreatedAt,r.DistanceMeters,"cash");
+                CustomerFarePolicy.Currency,payment,r.CreatedAt,r.DistanceMeters,"cash",ratingStars.TryGetValue(r.Id,out var stars)?stars:null);
         }).ToArray();
         var next=rows.Count>limit?rows[limit-1].CreatedAt.UtcTicks.ToString(CultureInfo.InvariantCulture)+":"+rows[limit-1].Id.ToString("N"):null;
         return new(items,next);

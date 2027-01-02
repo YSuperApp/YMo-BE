@@ -1,4 +1,16 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
@@ -141,7 +153,7 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         var ledger=await db.DriverWalletTransactions.AsNoTracking().Where(x=>x.TripId==initial.Id).ToListAsync();
         Assert.Single(ledger); Assert.Equal(YMo_BE.Entities.DriverWalletTransactionType.PlatformFee,ledger[0].Type);
         // A legacy completed row without recorded cash confirmation remains unpaid; reading never backfills.
-        await db.TripFares.Where(x=>x.TripId==initial.Id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.PaymentStatus,TripPaymentStatus.Pending).SetProperty(x=>x.PaidAt,(DateTimeOffset?)null));
+        await db.TripFares.Where(x=>x.TripId==initial.Id).ExecuteUpdateAsync(s=>s.SetProperty(x=>x.PaymentStatus,TripPaymentStatus.Pending).SetProperty(x=>x.PaidAt,(DateTimeOffset?)null).SetProperty(x=>x.SettledAt,(DateTimeOffset?)null));
         var legacy=await service.GetAsync(owner,initial.Id,default); Assert.Equal("pending",legacy.PaymentStatus); Assert.Null(legacy.Receipt!.PaidAt);
         await h.Run(s=>s.TransitionAsync(driver.DriverId,initial.Id,DispatchTripStatus.Completed,default));
         Assert.Equal("pending",(await service.GetAsync(owner,initial.Id,default)).PaymentStatus);
@@ -204,7 +216,7 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         foreach(var bad in new [] {new CreateCustomerRatingInput(0),new(6),new(4,new string('x',501)),new(4,"bad\0comment")})
             Assert.Equal(400,(await Assert.ThrowsAsync<BusinessException>(()=>ratings.SubmitAsync(owner,trip.Id,bad,default))).StatusCode);
         // No paid timestamp -> no rating, and the receipt is still available.
-        await db.TripFares.Where(t=>t.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PaymentStatus,TripPaymentStatus.Pending).SetProperty(f=>f.PaidAt,(DateTimeOffset?)null));
+        await db.TripFares.Where(t=>t.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PaymentStatus,TripPaymentStatus.Pending).SetProperty(f=>f.PaidAt,(DateTimeOffset?)null).SetProperty(f=>f.SettledAt,(DateTimeOffset?)null));
         Assert.False((await service.GetAsync(owner,trip.Id,default)).Receipt!.CanRate);
         Assert.Equal("TRIP_NOT_RATABLE",(await Assert.ThrowsAsync<BusinessException>(()=>ratings.SubmitAsync(owner,trip.Id,new(4),default))).Code);
         await db.TripFares.Where(t=>t.TripId==trip.Id).ExecuteUpdateAsync(x=>x.SetProperty(f=>f.PaymentStatus,TripPaymentStatus.Paid).SetProperty(f=>f.PaidAt,completed.Receipt.PaidAt));
@@ -254,6 +266,79 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         await Submit(owner1,third.Id,2);
         profile=await db.DriverProfiles.AsNoTracking().SingleAsync(x=>x.Id==driver.DriverId);
         Assert.Equal(5,profile.RatingCount);Assert.Equal(3.30m,profile.AverageRating);
+    }
+
+    [Fact]
+    public async Task RatingsAreEnabledByDefaultAndDisablingSubmissionsPreservesExistingReview()
+    {
+        var h=new DispatchTestHarness(postgres);var driver=await h.Online();
+        var owner=new CustomerIdentity("fixture-customer",Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var ratings=new CustomerRatingService(db,h.Sessions.Clock,new ConfigurationBuilder().Build());
+        var service=Service(db,h,tokens,null,ratings);
+        var trip=await service.CreateAsync(owner,Input(tokens,owner),default);
+        await Finish(h,driver.DriverId,trip.Id);
+        Assert.True((await service.GetAsync(owner,trip.Id,default)).Receipt!.CanRate);
+        var saved=await ratings.SubmitAsync(owner,trip.Id,new(5,"  Đúng giờ  "),default);
+        var disabled=Ratings(db,h,false);
+        var receipt=(await Service(db,h,tokens,null,disabled).GetAsync(owner,trip.Id,default)).Receipt!;
+        Assert.False(receipt.CanRate);Assert.Equal(saved,receipt.Rating);
+        var history=await Service(db,h,tokens,null,disabled).HistoryAsync(owner,20,null,default);
+        Assert.Equal(5,Assert.Single(history.Items).RatingStars);
+        var foreign=new CustomerIdentity(owner.Issuer,Guid.NewGuid().ToString("N"));
+        Assert.Empty((await service.HistoryAsync(foreign,20,null,default)).Items);
+        Assert.Equal("RATING_UNAVAILABLE",(await Assert.ThrowsAsync<BusinessException>(()=>disabled.SubmitAsync(owner,trip.Id,new(5),default))).Code);
+        Assert.Equal(1,await db.CustomerTripRatings.CountAsync(x=>x.TripId==trip.Id));
+    }
+
+    [Fact]
+    public async Task RatingHttpInProductionValidatesOwnershipInputAndIdempotency()
+    {
+        const string issuer="rating-fixture",audience="rating-api",key="synthetic-rating-fixture-key-12345678901234567890";
+        var h=new DispatchTestHarness(postgres);var driver=await h.Online();
+        var owner=new CustomerIdentity(issuer,Guid.NewGuid().ToString("N"));
+        var tokens=new CustomerQuoteTokens(new EphemeralDataProtectionProvider());
+        await using var db=postgres.Context();
+        var trip=await Service(db,h,tokens,null).CreateAsync(owner,Input(tokens,owner),default);
+        await Finish(h,driver.DriverId,trip.Id);
+        var builder=WebApplication.CreateBuilder(new WebApplicationOptions {
+            Args=[],EnvironmentName="Production",ContentRootPath=Path.GetTempPath(),
+            ApplicationName=typeof(YMo_BE.Controllers.Customers.CustomerTripRatingsController).Assembly.GetName().Name
+        });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");builder.Logging.ClearProviders();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
+            ["CustomerJwt:SigningKey"]=key,["CustomerJwt:Issuer"]=issuer,["CustomerJwt:Audience"]=audience
+        });
+        builder.Services.AddCustomerAuthentication(builder.Configuration);
+        builder.Services.AddDbContext<YMo_BE.Data.AppDbContext>(o=>o.UseNpgsql(postgres.ConnectionString));
+        builder.Services.AddSingleton<TimeProvider>(h.Sessions.Clock);builder.Services.AddScoped<CustomerRatingService>();
+        builder.Services.AddControllers().AddJsonOptions(o=>o.JsonSerializerOptions.UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow);
+        builder.Services.AddRateLimiter(o=>o.AddPolicy("booking",_=>RateLimitPartition.GetNoLimiter("fixture")));
+        await using var app=builder.Build();
+        app.UseMiddleware<YMo_BE.Middlewares.ApiExceptionMiddleware>();app.UseAuthentication();app.UseAuthorization();app.UseRateLimiter();app.MapControllers();
+        await app.StartAsync();
+        using var client=new HttpClient {BaseAddress=new(app.Urls.Single())};
+        var path=$"/api/customer/trips/{trip.Id}/rating";
+        Assert.Equal(HttpStatusCode.Unauthorized,(await client.PostAsJsonAsync(path,new {stars=4})).StatusCode);
+        void Authenticate(string subject,string role="Customer") {
+            var jwt=new JwtSecurityToken(issuer,audience,[new Claim("sub",subject),new Claim("role",role)],
+                DateTime.UtcNow.AddSeconds(-1),DateTime.UtcNow.AddMinutes(5),new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)),SecurityAlgorithms.HmacSha256));
+            client.DefaultRequestHeaders.Authorization=new("Bearer",new JwtSecurityTokenHandler().WriteToken(jwt));
+        }
+        Authenticate(owner.Subject,"Driver");
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PostAsJsonAsync(path,new {stars=4})).StatusCode);
+        Authenticate("foreign");
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PostAsJsonAsync(path,new {stars=4})).StatusCode);
+        Authenticate(owner.Subject);
+        foreach(var input in new[]{"{}","{\"stars\":0}","{\"stars\":6}","{\"stars\":4.5}","{\"stars\":4,\"driverId\":\"fake\"}"})
+            Assert.Equal(HttpStatusCode.BadRequest,(await client.PostAsync(path,new StringContent(input,Encoding.UTF8,"application/json"))).StatusCode);
+        using var saved=await client.PostAsJsonAsync(path,new {stars=4,comment="  Đúng giờ  "});
+        Assert.Equal(HttpStatusCode.OK,saved.StatusCode);Assert.True(saved.Headers.CacheControl!.NoStore);
+        Assert.Equal("Đúng giờ",(await saved.Content.ReadFromJsonAsync<CustomerTripRatingResponse>())!.Comment);
+        Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(path,new {stars=4,comment="Đúng giờ"})).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await client.PostAsJsonAsync(path,new {stars=5})).StatusCode);
+        Assert.Equal(1,await db.CustomerTripRatings.CountAsync(x=>x.TripId==trip.Id));
     }
 
     [Fact]
@@ -543,7 +628,7 @@ public sealed class CustomerBookingDispatchTests(PostgresFixture postgres) : ICl
         await h.Run(s=>s.TransitionAsync(driverId,tripId,DispatchTripStatus.Completed,default));
     }
     private static CustomerRatingService Ratings(YMo_BE.Data.AppDbContext db,DispatchTestHarness h,bool enabled=true)
-        =>new(db,h.Sessions.Clock,new DevEnvironment(),new ConfigurationBuilder().AddInMemoryCollection(
+        =>new(db,h.Sessions.Clock,new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string,string?> {["CustomerBookings:Enabled"]="true",["CustomerRatings:Enabled"]=enabled?"true":"false"}).Build());
 
     private static CreateCustomerBookingInput Input(CustomerQuoteTokens tokens, CustomerIdentity owner)

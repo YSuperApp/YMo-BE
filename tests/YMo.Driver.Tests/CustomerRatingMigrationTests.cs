@@ -13,12 +13,15 @@ public sealed class CustomerRatingMigrationTests
         await using var fixture=new RatingMigrationFixture("20261225095919_RemoveDriverTopUpQrPayload");
         await fixture.Start();
         await using var db=fixture.Inner.Context();
-        Assert.Equal(new[]{CustomerRatingInitialization.Migration,CustomerProfileInitialization.Migration,"20261226080314_AddAdminStaffManagement",CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+        var pending=(await db.Database.GetPendingMigrationsAsync()).ToArray();
+        Assert.Equal(CustomerRatingInitialization.Migration,pending[0]);
+        Assert.Contains(CustomerProfileInitialization.Migration,pending);
+        Assert.Contains(CustomerSupportInitialization.Migration,pending);
         Assert.Equal("unrelated-migration-pending",await CustomerRatingInitialization.MigrateAsync(db,default));
         await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(CustomerRatingInitialization.Migration);
         Assert.Equal("unrelated-migration-pending",await CustomerRatingInitialization.MigrateAsync(db,default));
         Assert.Empty(await db.CustomerTripRatings.AsNoTracking().ToListAsync());
-        Assert.Equal(new[]{CustomerProfileInitialization.Migration,"20261226080314_AddAdminStaffManagement",CustomerSupportInitialization.Migration},await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(pending.Skip(1),await db.Database.GetPendingMigrationsAsync());
     }
 
     [Fact]
