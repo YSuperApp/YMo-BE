@@ -135,3 +135,8 @@ examples/
 !/tests/YMo.Driver.Tests/AdminFinanceTests.cs
 !/docs/specs/admin-finance-api.md
 !/docs/handoffs/admin-finance-api.md
+!/docs/specs/customer-trip-ratings.md
+!/docs/handoffs/customer-trip-ratings.md
+!/docs/specs/admin-fare-rates.md
+!/docs/handoffs/admin-fare-rates.md
+!/tests/YMo.Driver.Tests/AdminFareRateTests.cs

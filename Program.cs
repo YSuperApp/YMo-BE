@@ -64,6 +64,7 @@ builder.Services.AddScoped<DriverConsultationService>();
 builder.Services.AddScoped<AdminServiceRequestService>();
 builder.Services.AddScoped<YMo_BE.Services.Customers.CustomerServiceRequestService>();
 builder.Services.AddScoped<PlatformFeeService>();
+builder.Services.AddScoped<AdminFareRateService>();
 builder.Services.AddScoped<AdminDriverOfficeService>();
 builder.Services.AddScoped<AdminDriverDetailsService>();
 builder.Services.AddScoped<AdminAuthService>(sp => new(sp.GetRequiredService<AppDbContext>(), sp.GetRequiredService<TimeProvider>(),
